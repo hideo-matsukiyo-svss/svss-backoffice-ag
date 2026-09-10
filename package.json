@@ -1,15 +1,16 @@
 {
-  "name": "tokusai-ag",
+  "name": "svss-backoffice-ag",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SVSS 経理AG パイロット: 請求書の督促エージェント（Mastra スターター）",
+  "description": "SVSS バックオフィスAG基盤（Mastra）。Communicator ハブに部門AGをぶら下げる。経理AG＝請求書フォロー、法務AG＝クラウドサイン締結後。",
   "scripts": {
     "dev": "mastra dev",
     "start": "tsx --env-file-if-exists=.env src/run.ts",
     "reinstruct": "tsx --env-file-if-exists=.env src/reinstruct.ts",
     "build": "mastra build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:houmu": "tsx src/mastra/agents/houmu/tools/cloudsign/parser.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/contract-classify.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/partner-match.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/drive-store.test.ts"
   },
   "dependencies": {
     "@mastra/core": "^1.63.0",

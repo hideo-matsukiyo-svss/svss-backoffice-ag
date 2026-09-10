@@ -2,8 +2,8 @@
 // トークンがあれば Notion「👥社員・ビジネスパートナーDB」から取得、無ければモック。
 // 抽出条件：雇用形態=業務委託 かつ ステータス=在籍（＝今月請求書を出すべき業務委託者）。
 
-import { MOCK_WORKERS } from '../../data/workers.mock.js';
-import type { Worker } from '../../logic/types.js';
+import { MOCK_WORKERS } from './workers.mock.js';
+import type { Worker } from './types.js';
 import { notionEnabled, notion, WORKERS_DB } from '../notion/client.js';
 
 function plainText(rich: any[] | undefined): string {

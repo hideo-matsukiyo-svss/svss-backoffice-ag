@@ -2,8 +2,8 @@
 // 図の「1営業日 正午＝初回」「2〜5営業日 毎日＝リマインド」「5営業日終了＝確定」に対応。
 // ここの営業日の区切りを変えたいときは THRESHOLD をいじればOK。
 
-import { businessDayOfMonth } from './businessDays.js';
-import { COMPANY_HOLIDAYS } from '../config/holidays.js';
+import { businessDayOfMonth } from '../../../shared/businessDays.js';
+import { COMPANY_HOLIDAYS } from '../../../shared/holidays.js';
 
 export type ContactStage = '初回' | 'リマインド' | '締め' | '対象外日';
 

@@ -1,10 +1,11 @@
-// Mastra インスタンス。ワークフローをここに登録します。
-// `mastra dev`（Studio）でもこの登録が起点になります。
+// Mastra インスタンス。部門AGのワークフロー／ツールをここに登録する。
+// Communicator は判断を持たず、tick からワークフローを起動する。
 
 import { Mastra } from '@mastra/core';
-import { invoiceFollowWorkflow } from './workflows/invoice-follow.workflow.js';
-import { reinstructWorkflow } from './workflows/reinstruct.workflow.js';
+import { invoiceFollowWorkflow, reinstructWorkflow } from './agents/keiri/index.js';
+import { cloudsignDetectTool } from './agents/houmu/index.js';
 
 export const mastra = new Mastra({
   workflows: { invoiceFollowWorkflow, reinstructWorkflow },
+  tools: { cloudsignDetectTool },
 });

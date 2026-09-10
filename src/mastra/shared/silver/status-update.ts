@@ -1,12 +1,11 @@
 // 稼働者リスト(Silver)へのステータス書き戻しコネクタ。
 // トークンがあれば Notion の該当ページを更新、無ければログのみ（モック）。
 
-import type { FollowStatus } from '../../logic/types.js';
 import { notionEnabled, notion } from '../notion/client.js';
 
 export async function updateWorkerStatus(
   pageId: string,
-  fields: { submissionStatus?: FollowStatus; lastContactedAt?: string },
+  fields: { submissionStatus?: string; lastContactedAt?: string },
 ): Promise<{ ok: boolean; note: string }> {
   const parts: string[] = [];
   if (fields.submissionStatus) parts.push(`提出ステータス=${fields.submissionStatus}`);

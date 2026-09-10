@@ -1,11 +1,11 @@
-// 請求書フォローAG を1回動かすエントリ。`npm start` でこれが走ります。
-// Step4版：突合(4分類) ＋ 営業日ステージ ＋ 連絡文面(初回/リマインド/経理指示反映)。
-// APIキー不要。 別日で試す: RUN_DATE=2026-09-01 npm start
+// Communicator の tick を1回動かすエントリ。`npm start` でこれが走ります。
+// 今は経理AGの請求フォローだけを起動する。APIキー不要。
+// 別日で試す: RUN_DATE=2026-09-01 npm start
 
-import { invoiceFollowWorkflow } from './mastra/workflows/invoice-follow.workflow.js';
-import { targetMonthOf } from './logic/reconcile.js';
-import { buildMessage } from './logic/message.js';
-import { REVIEW_NOTIFY } from './config/notify.js';
+import { tick } from './mastra/communicator/index.js';
+import { targetMonthOf } from './mastra/agents/keiri/logic/reconcile.js';
+import { buildMessage } from './mastra/agents/keiri/logic/message.js';
+import { REVIEW_NOTIFY } from './mastra/agents/keiri/config/notify.js';
 
 const TODAY = process.env.RUN_DATE
   ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
@@ -19,9 +19,7 @@ function printMessage(m: any, indent = '  ') {
 async function main() {
   const month = targetMonthOf(TODAY);
 
-  const run = await (invoiceFollowWorkflow as any).createRunAsync?.()
-    ?? await (invoiceFollowWorkflow as any).createRun();
-  const res = await run.start({ inputData: { today: TODAY } });
+  const res = await tick({ today: TODAY });
 
   if (res.status !== 'success') {
     console.error('ワークフローが正常終了しませんでした:', res.status);
@@ -32,12 +30,12 @@ async function main() {
   const { schedule, follow, drafts, writeback } = res.result;
   const { pending, submitted, excluded, needsReview } = follow;
 
-  console.log(`\n=== 請求書フォローAG（基準日: ${TODAY} / 対象月: ${month}分）===`);
+  console.log(`\n=== バックオフィスAG tick（基準日: ${TODAY} / 対象月: ${month}分）===`);
+  console.log(`起動: 経理AG / 請求書フォロー`);
   console.log(`今日：第${schedule.businessDay}営業日 → ステージ【${schedule.stage}】`);
   console.log(`  ${schedule.note}\n`);
   console.log(`突合: 🔴未提出 ${pending.length} / 🟢提出済み ${submitted.length} / 🟡要確認 ${needsReview.length} / ⚪対象外 ${excluded.length}\n`);
 
-  // 今日 未提出者へ送る「連絡文面の下書き」
   console.log('────────── ✉️ 今日の連絡ドラフト ──────────');
   if (schedule.stage === '対象外日') {
     console.log('  今日は営業日ではないので、連絡はしません。');
@@ -57,9 +55,8 @@ async function main() {
     }
   }
 
-  // 経理指示反映の見本（Step5でHITL入力とつなぎます）
   if (pending.length > 0) {
-    console.log('────────── 🧑‍💼 経理指示反映の例（Step5で実接続）──────────');
+    console.log('────────── 🧑‍💼 経理指示反映の例（HITLは npm run reinstruct）──────────');
     const sample = buildMessage(
       pending[0].worker,
       month,
@@ -70,7 +67,6 @@ async function main() {
     console.log('');
   }
 
-  // 要確認（人へ）
   console.log('────────── 🟡 要確認（人へ）──────────');
   if (needsReview.length === 0) console.log('  （なし）');
   for (const f of needsReview) {
@@ -80,7 +76,6 @@ async function main() {
     console.log(`      → Slack ${REVIEW_NOTIFY.slackChannelLabel} で ${who} に確認依頼（予定）`);
   }
 
-  // 状態の書き戻し（Gold判断ログ＋Silver稼働者リスト）
   console.log('\n────────── 🗂 記録（Gold判断ログ＋Silver書き戻し）──────────');
   if (writeback.contacts.length > 0) {
     for (const c of writeback.contacts) {
@@ -104,7 +99,7 @@ async function main() {
     console.log('  （記録対象なし）');
   }
 
-  console.log('\n※これは下書きです。実際の送信（メール/Slack）とNotion記録は Step7 でつなぎます。');
+  console.log('\n※これは下書きです。実際の送信（メール/Slack）は後続でつなぎます。');
   console.log('※同じ日にもう一度 npm start すると、督促は「記録済み」になります（＝二重督促防止）。\n');
 }
 

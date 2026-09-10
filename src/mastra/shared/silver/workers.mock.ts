@@ -2,7 +2,7 @@
 // 将来ここを「Notion の稼働者リストから取得したデータ」に差し替えれば、AGはそのまま動きます。
 // いろんな状況（未提出・提出済み・対象外・未稼働）を試せるよう、わざと散らしてあります。
 
-import type { Worker } from '../logic/types.js';
+import type { Worker } from './types.js';
 
 export const MOCK_WORKERS: Worker[] = [
   {

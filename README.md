@@ -1,119 +1,110 @@
-# 督促AG（Mastra スターター）— SVSS 経理AG パイロット / P1
+# バックオフィスAG基盤（Mastra）— 今はハブ / 将来は司令塔
 
-請求書の「督促」を自動で下書きするAIエージェントの、**動くたたき台**です。
-Mastra（TypeScriptのエージェント基盤）で作ってあり、**ブラウザだけで継続的に開発**できます。
-AIのAPIキーが無くても動きます。
+SVSS バックオフィスを **1つの Mastra 基盤** に載せるリポジトリです。
+Communicator が共通ハブになり、部門AG（経理・法務）をぶら下げます。
+GitHub リポジトリは [svss-backoffice-ag](https://github.com/hideo-matsukiyo-svss/svss-backoffice-ag) です（旧 `tokusoku-ag`、履歴はそのまま）。
 
 ---
 
-## 開発環境の全体像（どこで何が動く？）
+## 開発環境の全体像
 
 ```
   GitHub (コードの家)
-     │  ← ここにコードを保存
+     │
      ▼
-  GitHub Codespaces (開発する場所 = ブラウザ上のVS Code)
-     │  ← ここで書く・動かす・試す。Macに何も入れなくてよい
+  GitHub Codespaces（推奨）またはローカル
+     │
      ▼
-  Mastra Cloud (本番で動かす場所) ※あとで
+  Mastra Cloud（本番。あとで）
 ```
 
-**継続開発の本拠地は Codespaces**（GitHubが用意するクラウド開発環境）。Macに開発ツールを
-入れる必要がなく、どのPCからでも同じ環境に入れます。
+## はじめ方
+
+```bash
+npm install
+npm start           # Communicator が1回 tick（今は経理AGの請求フォロー）
+npm run test:houmu  # 法務AG cloudsign の純粋ロジックテスト
+npm run dev         # Mastra Studio（http://localhost:4111）
+```
+
+別の日付で試す: `RUN_DATE=2026-09-01 npm start`
+
+経理担当者の割り込み（HITL）:
+
+```bash
+TARGET=w003 INSTRUCTION="明日中にご送付ください" BY=松清 npm run reinstruct
+```
+
+> `npm run dev` 後、Studio で `invoiceFollowWorkflow` を選び、`{ "today": "2026-09-02" }` を渡すと UI 上で実行できます。
+
+AIのAPIキーは不要です（判断は純ロジック）。`.env` に Notion トークンを入れると Silver／Gold に実接続します。
 
 ---
 
-## はじめ方（Codespaces / 推奨）
+## 構成（3層）
 
-1. このプロジェクト一式を、自分のGitHubリポジトリにアップロードする
-   （新規リポジトリを作成 → ファイルをドラッグ&ドロップ。`node_modules`は入れない＝元々入っていません）
-2. GitHubのリポジトリ画面で緑の **「Code」** ボタン → **「Codespaces」** タブ →
-   **「Create codespace on main」**
-3. 1〜2分待つと、ブラウザにVS Code＋ターミナルが開き、**部品の準備（npm install）が自動で終わっています**
-4. ターミナルで動かす:
-
-```bash
-npm start      # 督促AGを1回実行（APIキー不要。下書きが出ます）
-npm run dev     # Mastra Studio を起動（エージェント/ワークフローをUIで試せる）
+```
+司令塔（まだ無い） → Communicator（ハブ） → 部門AG → ワークフロー
 ```
 
-5. 直したら保存する（＝継続開発の1サイクル）:
+今は入口が分かれているので、Communicator は「登録された部門ワークフローを起動する」だけです。
+入口が混ざる、または AG をまたぐ段取りが必要になったら、ハブにルーター／オーケストレーターを増築します。
 
-```bash
-git add -A
-git commit -m "督促ルールを調整"
-git push
+```
+src/mastra/
+  communicator/     起動（tick）。判断は持たない
+  shared/           Notion / Gold / Silver（稼働者リスト）/ 営業日
+  agents/
+    keiri/          経理AG（P1 請求書フォロー）
+      logic/        突合・営業日ステージ・文面 ★ルールを書く場所
+      workflows/    invoice-follow / reinstruct
+      tools/        提出メール取得、Gold への経理マッピング
+    houmu/          法務AG（P3 クラウドサイン締結後）
+      tools/cloudsign/  parser / classify / partner-match / drive-store
+  index.ts          Studio への登録
+src/run.ts          npm start = Communicator tick
 ```
 
-> `npm run dev` を実行すると **Mastra Studio**（http://localhost:4111）が自動でプレビュー表示されます。
-> ここで `tokusaiWorkflow` を選び、入力に `{ "today": "2026-09-02" }` を渡すと、UI上で実行できます。
+部門AGの空フォルダ（財務・人事・情シス…）は、実体が来てから足します。
 
-### AIでトーンも整えたい場合（任意）
-`.env.example` を `.env` にコピーして `OPENAI_API_KEY` か `ANTHROPIC_API_KEY` を入れると、
-テンプレ文面をAIが自然な敬語に整えます（`toneAgent`）。無ければテンプレのまま動きます。
+法務の純粋ロジックを試す:
+
+```bash
+npm run test:houmu
+```
 
 ---
 
-## どこを触ればいい？（あなたの陣地）
-
-**経理の勘が要る＝あなたが決める場所はここだけ**です👇
+## どこを触ればいい？（経理の陣地）
 
 | ファイル | 何を決める |
 |---|---|
-| `src/logic/ladder.ts` | 督促の段階・日数・トーン・誰が承認するか（★一番大事） |
-| `src/logic/segment.ts` | 「優良／通常／要注意」の線引き |
-| `src/logic/template.ts` | 督促メールの文面テンプレ |
-| `src/data/invoices.mock.ts` | 試すためのダミー請求データ（＝正解セットの置き場） |
+| `src/mastra/agents/keiri/logic/schedule.ts` | 何営業日に初回／リマインド／締めするか |
+| `src/mastra/agents/keiri/logic/reconcile.ts` | 未提出／提出済み／要確認の線引き |
+| `src/mastra/agents/keiri/logic/message.ts` | 督促メールの文面 |
+| `src/mastra/agents/keiri/data/submissions.mock.ts` | 試すためのダミー受信メール |
+| `src/mastra/shared/silver/workers.mock.ts` | 試すためのダミー稼働者リスト |
 
-ここの数字や文言を書き換えて `npm start` すれば、すぐ結果が変わります。
-**プログラミングというより「ルールを書く」感覚**で触れます。
-
-## いずれ本番化する場所（実装を深めるとき）
-
-| ファイル | やること |
-|---|---|
-| `src/mastra/tools/mf-invoices.ts` | モックを **MFの実データ取得** に差し替え |
-| `src/mastra/workflows/tokusai.workflow.ts` | ワークフロー本体。判断層記録・Slack通知のステップを追加 |
-| `src/mastra/index.ts` | エージェント/ワークフローの登録（Studioに出る） |
+数字や文言を書き換えて `npm start` すれば、すぐ結果が変わります。
 
 ---
 
-## 仕組み（ざっくり）
+## 仕組み（経理AG / 請求書フォロー）
 
 ```
-MFから請求取得 → 期日超過を判定 → 顧客セグメント判定 → 段階に応じた下書き作成
-   → （任意）AIでトーン調整 → 🟢自動 / 🔴要承認 に振り分けて出力
+稼働者リスト × 受信メールを突合 → 4分類
+  → 営業日ステージを決める → 未提出者への下書き
+  → Gold に冪等記録（二重督促防止）＋ Silver へ書き戻し
 ```
 
-- **機械判定**（期日超過・段階・セグメント）は AI を使わない純ロジック。毎回同じ結果で安全。
-- **AI**は「言い回しの調整」だけ。事実（金額・期日）は絶対に変えない設計。
-- 送信そのものは**やらない**。人が承認してから送る（HITL）前提の「下書きAG」です。
+- **機械判定**（突合・段階）は AI を使わない。毎回同じ結果。
+- 送信そのものは**やらない**。人が見てから送る前提の下書きです。
+- Communicator は「回す」だけ。督促すべきかの判断は経理AGが持ちます。
 
-## ファイル構成
+---
 
-```
-.devcontainer/    ← Codespacesの環境設定（自動でNode22＋npm install）
-src/
-  logic/          ← ルール（あなたの陣地）
-    ladder.ts         督促ラダー（段階・日数・トーン）★
-    overdue.ts        期日超過の判定
-    segment.ts        顧客セグメント
-    template.ts       文面テンプレ
-    types.ts          データの型
-  data/
-    invoices.mock.ts  ダミー請求データ
-  mastra/           ← Mastra本体
-    index.ts          Mastra登録
-    agents/tone-agent.ts    トーン調整AI（任意）
-    tools/mf-invoices.ts    MF取得（今はモック）
-    workflows/tokusai.workflow.ts  ワークフロー
-  run.ts            実行エントリ（npm start）
-```
+## 次の一歩
 
-## 次の一歩（ロードマップ）
-
-1. `invoices.mock.ts` を実データ形式にして、正解セットを20〜30件そろえる
-2. `ladder.ts` の日数・トーンを実感に合わせて調整
-3. `mf-invoices.ts` をMF実データにつなぐ
-4. 🔴要承認をSlackに通知 → 代表がワンクリック承認する導線
-5. 送信履歴を Notion（判断層）に冪等記録（二重督促防止）
+1. 法務の Gmail / Drive / Notion / Slack を結線し、Communicator tick に法務を足す
+2. 提出メールを invoice@svss.ltd（Gmail）実データに差し替える
+3. 要確認を Slack 通知する

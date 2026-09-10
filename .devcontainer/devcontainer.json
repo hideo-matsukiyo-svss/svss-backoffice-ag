@@ -1,5 +1,5 @@
 {
-  "name": "tokusai-ag (Mastra)",
+  "name": "svss-backoffice-ag (Mastra)",
   "image": "mcr.microsoft.com/devcontainers/typescript-node:22",
   "postCreateCommand": "npm install",
   "forwardPorts": [4111],

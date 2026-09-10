@@ -1,8 +1,8 @@
 // 提出メール（原本層）コネクタ（今はモック）。
 // ★将来ここだけを「invoice@svss.ltd の受信メール(Gmail)を読む」処理に差し替えれば、AG本体はそのまま。
 
-import { MOCK_SUBMISSIONS } from '../../data/submissions.mock.js';
-import type { Submission } from '../../logic/types.js';
+import { MOCK_SUBMISSIONS } from '../data/submissions.mock.js';
+import type { Submission } from '../logic/types.js';
 
 /** 今月ぶんの「請求書が届いたメール」を取得する（今はモック）。 */
 export async function fetchSubmissions(): Promise<Submission[]> {

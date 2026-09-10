@@ -7,8 +7,8 @@
 //
 // TARGET は稼働者ID(例 w003)またはメールアドレス。
 
-import { reinstructWorkflow } from './mastra/workflows/reinstruct.workflow.js';
-import { listJudgments } from './mastra/tools/judgment-log.js';
+import { reinstructWorkflow } from './mastra/agents/keiri/index.js';
+import { listJudgments } from './mastra/agents/keiri/tools/judgment-log.js';
 
 const TODAY = process.env.RUN_DATE
   ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
