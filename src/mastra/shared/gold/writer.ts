@@ -35,6 +35,23 @@ function writeMock(all: GoldRecord[]) {
   fs.writeFileSync(FILE, JSON.stringify(all, null, 2));
 }
 
+async function notionHas(id: string): Promise<boolean> {
+  const found = await notion().databases.query({
+    database_id: GOLD_DB,
+    filter: { property: '冪等キー', rich_text: { equals: id } },
+    page_size: 1,
+  });
+  return found.results.length > 0;
+}
+
+/** 同じ冪等キーが既にあるか。Drive 書き込み前の二重格納防止に使う。 */
+export async function goldExists(id: string): Promise<boolean> {
+  if (!notionEnabled() || !GOLD_DB) {
+    return readMock().some((e) => e.id === id);
+  }
+  return notionHas(id);
+}
+
 /** Gold へ冪等に1件書く。既にあれば recorded=false。 */
 export async function writeGold(
   record: GoldRecord,
@@ -47,12 +64,7 @@ export async function writeGold(
     return { recorded: true, record };
   }
 
-  const found = await notion().databases.query({
-    database_id: GOLD_DB,
-    filter: { property: '冪等キー', rich_text: { equals: record.id } },
-    page_size: 1,
-  });
-  if (found.results.length > 0) return { recorded: false, record };
+  if (await notionHas(record.id)) return { recorded: false, record };
 
   const properties: any = {
     判断: { title: [{ text: { content: record.title } }] },

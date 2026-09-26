@@ -41,7 +41,7 @@ legal@svss.ltd                   ← 常に自社（突合から除外）
 - `docKey()` … 冪等キー（判断層Notion Goldでupsert）
 
 ## 実装時の配線メモ
-1. `GmailClient` を SVSS の Gmail 接続で実装（サービスアカウント＋ドメイン委任 or 当該MBのOAuth）。`search()` はメッセージID配列、`getMessage()` は本文プレーンテキスト＋添付メタを返す。
+1. `createGmailClient()`（`shared/google/gmail.ts`）を注入する。`search()` はメッセージID配列、`getMessage()` は本文プレーンテキスト＋PDFバイトを返す。
 2. `tool.ts` の `mastra.gmail` 注入部分は、実際の runtimeContext / DI に合わせて差し替え。
 3. import のパス拡張子（`./parser.ts`）は tsx / Node ESM 前提。バンドラ構成なら拡張子を調整。
 
@@ -50,9 +50,8 @@ legal@svss.ltd                   ← 常に自社（突合から除外）
 - ✅ `contract-classify.ts` … docTitle → 契約種別（優先順キーワード）→ 原本層フォルダID（テスト済）
 - ✅ `partner-match.ts` … 相手方ドメイン/社名 → 取引先マスタ突合 → P##（テスト済）
 - ✅ `drive-store.ts` … 二重格納（原本層＋事業サイド。20_Contract自動作成・命名衝突回避。テスト済）
+- ✅ Gmail / Drive コネクタ … `shared/google`（ドメイン委任。`CLOUDSIGN_DRIVE_WRITE=1` で実格納）
 - ⬜ `notion-ledger.ts` … 契約台帳へ登録（判定結果→行データのマッピング）
-- ⬜ `slack-notify.ts` … 周知／要確認（A〜D）
-- ⬜ `tool.ts` 各コネクタ結線（GmailClient / DriveClient / Notion / Slack）
 
 ### DriveClient の実装メモ（drive-store.ts）
 Google Drive コネクタで注入する:

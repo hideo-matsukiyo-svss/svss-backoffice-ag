@@ -1,63 +1,68 @@
-# svss-backoffice-ag（統合モノレポ）｜構成と移行手順
+# svss-backoffice-ag｜構成と移設状況
 
-バックオフィスAIエージェントを **1つのMastraモノレポ** に集約する。Communicator を共通ハブに、
-各部門AG（経理・法務・人事労務・情シス・総務・財務・ナレッジ・営業/案件）をぶら下げる。
-（設計: プロジェクト `基盤アーキ_ハブと将来の司令塔.md` / `Step8引き継ぎ_クラウドサイン締結後AG.md`）
+バックオフィスAIを **1つの Mastra モノレポ** に集約する。Communicator がハブ、部門AGをぶら下げる。
 
-## 現状（2026-09）
-- ✅ 手順1: 経理AG（P1）は `src/mastra/agents/keiri/` へ移設済み
-- ✅ 手順2: Notion / Gold / Silver は `shared/`。Communicator は `tick`（起動のみ）
-- ✅ 手順3: 法務AG cloudsign を `agents/houmu/tools/cloudsign/` に配置
-- ✅ 手順4: `src/mastra/index.ts` に経理ワークフローと `cloudsignDetectTool` を登録
-- ⬜ 法務の Gmail / Drive / Notion / Slack 結線。tick への法務起動は結線後
+## いまの状態（2026-09-17）
 
-Gold の書き込みは communicator 専有にせず `shared/gold/` に置く（各部門AGが領域を付けて呼ぶ）。
+| 項目 | 状態 |
+|---|---|
+| コード構成（keiri / houmu / qa / shared / communicator） | ✅ 済 |
+| GitHub リポジトリ名 `svss-backoffice-ag` | ✅ 済（履歴維持。旧 `tokusoku-ag` はリダイレクト） |
+| origin URL | ✅ `https://github.com/hideo-matsukiyo-svss/svss-backoffice-ag.git` |
+| ローカルフォルダ名 | ✅ `Projects/backoffice-ai/svss-backoffice-ag` |
+| GitHub 組織アカウントへ移管 | ⬜ 個人 `hideo-matsukiyo-svss` のまま。**公開リポジトリ** |
+| Downloads の骨格 zip | 使わない。本番は上記 Git リポジトリ |
 
-## ディレクトリ構成
-```
-svss-backoffice-ag/
-└─ src/mastra/
-   ├─ communicator/          共通ハブ（起動・通知・collect・冪等）※旧 communicator_cron / gold_writer / gold_reader を移設
-   ├─ shared/                共通の型・コネクタ（Notion / Drive / Slack / Gmail クライアント）
-   ├─ agents/
-   │  ├─ keiri/              経理AG（旧 tokusoku-ag = 請求書督促 P1 を移設）
-   │  │  └─ tools/
-   │  └─ houmu/              法務AG（クラウドサイン締結後 P3）★実装済み
-   │     └─ tools/cloudsign/ parser / contract-classify / partner-match / drive-store（＋各test・README・tool.ts）
-   └─ index.ts               agents / workflows / tools の登録
-```
+実施済み:
 
-## リポジトリのリネーム（tokusoku-ag → svss-backoffice-ag）
-✅ GitHub 上は `svss-backoffice-ag` に変更済み（git履歴維持）。
-旧URLはリダイレクトされます。
 ```bash
-# 実施済み:
 # gh repo rename svss-backoffice-ag -R hideo-matsukiyo-svss/tokusoku-ag
 # git remote set-url origin https://github.com/hideo-matsukiyo-svss/svss-backoffice-ag.git
 ```
 
-## 移行手順
-1. ✅ 既存 tokusoku-ag（P1 請求書督促）の中身を `src/mastra/agents/keiri/` 配下へ移動。
-   - 提出メール（submissions）は `agents/keiri/tools/`
-   - 稼働者リストは共有マスタのため `shared/silver/`
-   - ワークフロー本体 → `agents/keiri/workflows/`
-2. ✅ 共通部品を切り出す：
-   - Gold の冪等 I/F → `shared/gold/`（communicator は起動・通知・collect）
-   - Notion クライアント → `shared/notion/`
-3. ✅ `agents/houmu/`（法務AG cloudsign）を配置。
-4. ✅ `src/mastra/index.ts` に各AGのツール/ワークフローを登録。
+## ディレクトリ構成
 
-## テスト（tsx）
-```bash
-npm run test:houmu
-# 内訳:
-#   parser.test.ts             21 アサーション
-#   contract-classify.test.ts  15 ケース
-#   partner-match.test.ts      14 ケース
-#   drive-store.test.ts        22 ケース
+```
+svss-backoffice-ag/
+└─ src/mastra/
+   ├─ communicator/     tick・通知。判断は持たない
+   ├─ shared/           Notion / Gold / Silver / Slack / 営業日
+   ├─ agents/
+   │  ├─ keiri/         経理（請求フォロー・送付・仕訳判定・立替経費）
+   │  ├─ houmu/         法務（締結後・契約ドラフト）
+   │  └─ qa/            Q&A取りまとめ
+   └─ index.ts
 ```
 
-## 法務AG（houmu/cloudsign）の実装状況
-- ✅ 純粋ロジック4本（parser / contract-classify / partner-match / drive-store）＝実データテスト済み
-- ⬜ notion-ledger（台帳登録）/ slack-notify（周知・要確認）/ tool.ts のコネクタ結線（Gmail/Drive/Notion/Slack）
-- 辞書: Google Sheet「00_取引先マスタ（採番台帳＋突合辞書）」（20_Client直下）
+Gold は communicator 専有にせず `shared/gold/`（各AGが領域を付けて書く）。
+
+## 残作業
+
+### 1. ローカルフォルダ名
+
+✅ `~/Projects/backoffice-ai/svss-backoffice-ag`（2026-09-17）。Cursor は新しいパスで開き直す。
+
+### 2. GitHub 組織へ移管（実トークン運用の前に）
+
+個人アカウントの **public** のままなので、組織と可視性を先に決める。
+
+```bash
+# 例（組織名が決まってから）
+gh repo transfer <ORG>/svss-backoffice-ag --yes
+git remote set-url origin https://github.com/<ORG>/svss-backoffice-ag.git
+```
+
+移管後に private にするかは組織の方針。`.env` は Git 対象外のまま。
+
+### 3. 未コミットの実装
+
+ハブ化コミット `51ff0ea` のあと、Slack 通知・請求送付・仕訳判定・Q&A・契約ドラフトがワーキングツリーにある。コミット／push は明示があったときにする。
+
+## テスト
+
+```bash
+npm test
+# keiri: 営業日・送付・仕訳・notify
+# houmu: parser / classify / partner-match / drive-store / 締結フロー / ドラフト
+# qa: 開示・回答・拒否・人提案
+```

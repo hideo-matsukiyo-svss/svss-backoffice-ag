@@ -3,18 +3,34 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SVSS バックオフィスAG基盤（Mastra）。Communicator ハブに部門AGをぶら下げる。経理AG＝請求書フォロー、法務AG＝クラウドサイン締結後。",
+  "description": "SVSS バックオフィスAG基盤（Mastra）。Communicator ハブに部門AGをぶら下げる。経理（請求フォロー／送付／仕訳判定）・法務（締結後／ドラフト）・Q&A。",
   "scripts": {
     "dev": "mastra dev",
     "start": "tsx --env-file-if-exists=.env src/run.ts",
     "reinstruct": "tsx --env-file-if-exists=.env src/reinstruct.ts",
+    "headcount": "tsx --env-file-if-exists=.env src/headcount.ts",
+    "contracts:init": "tsx --env-file-if-exists=.env src/contracts-init.ts",
+    "contracts:sync-folder": "tsx --env-file-if-exists=.env src/contracts-sync.ts",
+    "qa": "tsx --env-file-if-exists=.env src/qa.ts",
+    "qa:slack": "tsx --env-file-if-exists=.env src/qa-slack.ts",
+    "cloudsign": "tsx --env-file-if-exists=.env src/cloudsign.ts",
+    "contract-draft": "tsx --env-file-if-exists=.env src/contract-draft.ts",
+    "expenses:review": "tsx src/mastra/agents/keiri/runners/review-expenses.ts",
+    "expenses:scan-drive": "tsx --env-file-if-exists=.env src/mastra/agents/keiri/runners/scan-drive-expenses.ts",
+    "expenses:demo": "npm run expenses:review -- --input src/mastra/agents/keiri/data/expenses/expenses.demo.json --rules src/mastra/agents/keiri/data/expenses/rules.demo.json",
     "build": "mastra build",
     "typecheck": "tsc --noEmit",
-    "test:houmu": "tsx src/mastra/agents/houmu/tools/cloudsign/parser.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/contract-classify.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/partner-match.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/drive-store.test.ts"
+    "test:keiri": "tsx src/mastra/shared/businessDays.test.ts && tsx src/mastra/agents/keiri/logic/invoice-send.test.ts && tsx src/mastra/agents/keiri/logic/headcount.test.ts && tsx src/mastra/shared/contracts/ledger.test.ts && tsx src/mastra/agents/keiri/logic/invoice-mail.test.ts && tsx src/mastra/agents/keiri/logic/journal.test.ts && tsx src/mastra/communicator/notify.test.ts && node --import tsx --test src/mastra/agents/keiri/logic/expenses/*.test.ts src/mastra/agents/keiri/logic/intake/*.test.ts",
+    "test:houmu": "tsx src/mastra/agents/houmu/tools/cloudsign/parser.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/contract-classify.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/partner-match.test.ts && tsx src/mastra/agents/houmu/tools/cloudsign/drive-store.test.ts && tsx src/mastra/agents/houmu/logic/cloudsign-flow.test.ts && tsx src/mastra/agents/houmu/logic/contract-draft.test.ts && tsx src/mastra/agents/houmu/runners/cloudsign.test.ts && tsx src/mastra/shared/google/gmail.test.ts && tsx src/mastra/shared/google/sheets.test.ts",
+    "test:qa": "tsx src/mastra/agents/qa/logic/qa.test.ts && tsx src/mastra/agents/qa/logic/slack-flow.test.ts && tsx src/mastra/agents/qa/logic/converse.test.ts && tsx src/mastra/agents/qa/data/kb-store.test.ts && tsx src/mastra/agents/qa/data/notion-pages.test.ts",
+    "test:notify": "tsx src/mastra/communicator/notify.test.ts",
+    "test": "npm run test:keiri && npm run test:houmu && npm run test:qa"
   },
   "dependencies": {
     "@mastra/core": "^1.63.0",
     "@notionhq/client": "^2.2.15",
+    "googleapis": "^181.0.0",
+    "unpdf": "^1.8.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {

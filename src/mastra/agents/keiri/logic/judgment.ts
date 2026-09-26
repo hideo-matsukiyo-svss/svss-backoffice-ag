@@ -34,3 +34,8 @@ export function contactId(today: string, workerId: string): string {
 export function reviewId(today: string, workerId: string): string {
   return `${today}_${workerId}_review`;
 }
+
+/** 「締め確定」の冪等キー。対象月につき1回。第6営業日以降のどの営業日に回しても同じID。 */
+export function closeId(targetMonth: string): string {
+  return `${targetMonth}_keiri_close`;
+}

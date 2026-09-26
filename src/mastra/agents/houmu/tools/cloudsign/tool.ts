@@ -3,7 +3,7 @@
  * ------------------------------------------------------------
  * 役割: legal@svss.ltd 宛の「合意締結が完了しました」メールを取得し、
  *       構造化（契約種別/取引先の突合に渡せる形）して返す。
- * 依存: parser.ts（純粋関数・テスト済み）＋ Gmail クライアント（下記 GmailClient を実装して注入）。
+ * 依存: parser.ts（純粋関数・テスト済み）＋ GmailClient（shared/google。requestContext から注入）。
  *
  * ※ 却下通知・別送信者は除外。冪等（二重処理防止）は下流の判断層(Notion Gold)で行うため、
  *   本ツールは docKey() を付けて返すだけに留める。
@@ -13,20 +13,11 @@ import { z } from "zod";
 import {
   classifyCloudSignMail,
   parseCompletion,
-  type RawMail,
   type CloudSignCompletion,
 } from "./parser.js";
+import type { GmailClient } from "../../../../shared/google/gmail.js";
 
-/**
- * Gmail 抽象。SVSS の Gmail 接続（サービスアカウント＋ドメイン委任 or 当該MBのOAuth）を
- * 実装してここへ注入する。search はスレッドでなく個々のメッセージが取れれば良い。
- */
-export interface GmailClient {
-  /** Gmail 検索クエリで該当メッセージのIDを返す */
-  search(query: string): Promise<string[]>;
-  /** メッセージIDから RawMail を取得（本文はプレーンテキスト、添付メタ付き） */
-  getMessage(id: string): Promise<RawMail & { id: string }>;
-}
+export type { GmailClient };
 
 /** 冪等キー: 同じ締結を二重処理しないための安定キー */
 export function docKey(c: CloudSignCompletion): string {

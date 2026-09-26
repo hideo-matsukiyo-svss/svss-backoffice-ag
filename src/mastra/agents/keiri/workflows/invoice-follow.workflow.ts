@@ -10,7 +10,7 @@ import { fetchSubmissions } from '../tools/submissions.js';
 import { reconcile, targetMonthOf } from '../logic/reconcile.js';
 import { decideSchedule } from '../logic/schedule.js';
 import { buildMessage } from '../logic/message.js';
-import { contactId, reviewId } from '../logic/judgment.js';
+import { contactId, reviewId, closeId } from '../logic/judgment.js';
 import { recordJudgment } from '../tools/judgment-log.js';
 import { updateWorkerStatus } from '../../../shared/silver/status-update.js';
 import type { Worker, Submission } from '../logic/types.js';
@@ -80,6 +80,7 @@ const writebackSchema = z.object({
   reviews: z.array(z.object({ name: z.string(), recorded: z.boolean() })),
   finalized: z.array(z.object({ name: z.string(), status: z.string() })),
   statusNotes: z.array(z.string()),
+  closeRecorded: z.boolean(),
 });
 
 const finalSchema = z.object({
@@ -160,6 +161,7 @@ const recordStep = createStep({
     const reviews: { name: string; recorded: boolean }[] = [];
     const finalized: { name: string; status: string }[] = [];
     const statusNotes: string[] = [];
+    let closeRecorded = false;
 
     // 初回/リマインドの日：督促を送った未提出者を、判断ログに冪等記録＋Silver更新
     if (schedule.stage === '初回' || schedule.stage === 'リマインド') {
@@ -199,7 +201,7 @@ const recordStep = createStep({
       reviews.push({ name: w.name, recorded });
     }
 
-    // 締めの日：今月の最終ステータスを稼働者リストへ反映（モック）
+    // 締めの日：今月の最終ステータスを稼働者リストへ反映＋締めサマリを Gold に1回記録
     if (schedule.stage === '締め') {
       const all = [...follow.submitted, ...follow.pending, ...follow.needsReview, ...follow.excluded];
       for (const f of all) {
@@ -207,13 +209,25 @@ const recordStep = createStep({
         const { note } = await updateWorkerStatus(f.worker.id, { submissionStatus: f.status });
         statusNotes.push(note);
       }
+      const pendingNames = follow.pending.map((f) => f.worker.name).join(' / ') || 'なし';
+      const { recorded } = await recordJudgment({
+        id: closeId(month),
+        type: '締め確定',
+        workerId: 'close',
+        workerName: '締め',
+        targetMonth: month,
+        instruction: `未提出 ${follow.pending.length}名: ${pendingNames}`,
+        decidedBy: '請求書フォローAG',
+        decidedAt: new Date().toISOString(),
+      });
+      closeRecorded = recorded;
     }
 
     return {
       schedule,
       follow,
       drafts: inputData.drafts,
-      writeback: { contacts, reviews, finalized, statusNotes },
+      writeback: { contacts, reviews, finalized, statusNotes, closeRecorded },
     };
   },
 });

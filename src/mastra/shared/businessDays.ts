@@ -44,3 +44,41 @@ export function businessDayOfMonth(
   }
   return { businessDay: count, todayIsBusinessDay };
 }
+
+/** 指定月（monthIndex は 0始まり）の営業日 YYYY-MM-DD を月初から並べる */
+export function businessDaysInMonth(
+  year: number,
+  monthIndex: number,
+  holidays: Set<string>,
+): string[] {
+  const last = new Date(year, monthIndex + 1, 0).getDate();
+  const out: string[] = [];
+  for (let day = 1; day <= last; day++) {
+    const d = new Date(year, monthIndex, day);
+    if (isBusinessDay(d, holidays)) out.push(ymd(d));
+  }
+  return out;
+}
+
+/**
+ * 月末側から数えた第何営業日か。月末最後の営業日が 1。
+ * 今日が営業日でなければ null。
+ */
+export function nthBusinessDayFromMonthEnd(
+  today: string,
+  holidays: Set<string>,
+): number | null {
+  const t = new Date(today + 'T00:00:00');
+  const days = businessDaysInMonth(t.getFullYear(), t.getMonth(), holidays);
+  const i = days.indexOf(today);
+  if (i < 0) return null;
+  return days.length - i;
+}
+
+export function firstBusinessDayOfMonth(
+  year: number,
+  monthIndex: number,
+  holidays: Set<string>,
+): string | null {
+  return businessDaysInMonth(year, monthIndex, holidays)[0] ?? null;
+}

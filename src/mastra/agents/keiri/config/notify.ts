@@ -1,9 +1,10 @@
-// 通知先の設定。ここを変えれば、誰に・どこへ知らせるかが変わります。
-// ★実際のSlack送信は Step7 でつなぎます。今は「印」を付けるだけ。
+// 要確認の通知先。P1 はテストチャンネルへ出す。
+// 実メンション（SlackユーザーID）は後で足す。今は表示名のみ。
+
+import { env } from '../../../shared/env.js';
 
 export const REVIEW_NOTIFY = {
-  // 🟡要確認 の連絡先（バックオフィス担当）
-  slackChannelId: 'C05HTTJ5JJH',    // svssltd.slack.com のチャンネルID
-  slackChannelLabel: '#バックオフィス',
-  mentions: ['松清', '白井'],        // メンションする人
+  slackChannelId: env('SLACK_P1_CHANNEL_ID') ?? 'C0APBUE0ZC0',
+  slackChannelLabel: '#svss_notification_backoffice_test',
+  mentions: ['松清', '白井'],
 };
