@@ -2,10 +2,11 @@
 
 import { createHash } from 'node:crypto';
 import type { InvoiceReading } from './invoice-fields.js';
+import type { MfJournalDraft } from './mf-journal.js';
 
 export type IntakeChannel = '受領請求書' | '立替経費';
 
-export type IntakeStatus = '質問中' | '確認待ち' | '保留' | '登録済み' | 'リンクのみ' | '照合できない';
+export type IntakeStatus = '質問中' | '確認待ち' | '保留' | '見送り' | '登録済み' | 'リンクのみ' | '照合できない';
 
 export type ReplyKind = '登録してよい' | '修正' | '保留' | '対象外';
 
@@ -18,6 +19,7 @@ export type ConfirmContent = {
   creditTax: string;
   creditAmount: number;
   fileSha256: string;
+  description?: string;
 };
 
 export type LedgerItem = {
@@ -30,6 +32,7 @@ export type LedgerItem = {
   voucherAttached?: boolean;
   slackTs?: string;
   text: string;
+  mf?: MfJournalDraft;
 };
 
 export type IntakeNotice = {
@@ -38,6 +41,7 @@ export type IntakeNotice = {
   status: '質問中' | '確認待ち' | 'リンクのみ';
   fingerprint: string;
   text: string;
+  mf?: MfJournalDraft;
 };
 
 export type RegisterPlan =
@@ -70,6 +74,7 @@ export function contentFingerprint(content: ConfirmContent): string {
     content.creditTax,
     String(content.creditAmount),
     content.fileSha256,
+    content.description ?? '',
   ].join('|');
 }
 
@@ -83,6 +88,7 @@ export function questionText(args: {
   fileLabel: string;
   reason: string;
   reading?: InvoiceReading;
+  accountNote?: string;
 }): string {
   const lines = [
     `📒 経理AG 仕訳の質問（${args.channel}）`,
@@ -96,7 +102,7 @@ export function questionText(args: {
     lines.push(reading.qualified === 'あり'
       ? `適格番号: あり（${reading.qualifiedNumber}）`
       : `適格番号: ${reading.qualified}`);
-    lines.push('科目はまだ決めていません。確認依頼は、借方と貸方が揃ってから出します。');
+    lines.push(args.accountNote ?? '科目は摘要から決まりませんでした。');
   } else {
     lines.push(args.reason, '日付・金額・取引先・科目が揃ってから、確認依頼を出します。');
   }
@@ -117,8 +123,9 @@ export function confirmationText(args: { channel: IntakeChannel; fileLabel: stri
     `📒 経理AG 仕訳の確認（${args.channel}）`,
     `ファイル: ${args.fileLabel}`,
     `取引日: ${args.content.transactionDate}`,
-    `借方: ${args.content.debitAccount} / ${args.content.debitTax} / ${args.content.debitAmount}円`,
-    `貸方: ${args.content.creditAccount} / ${args.content.creditTax} / ${args.content.creditAmount}円`,
+    ...(args.content.description ? [`摘要: ${args.content.description}`] : []),
+    `借方: ${args.content.debitAccount} / ${args.content.debitTax} / ${args.content.debitAmount.toLocaleString('ja-JP')}円`,
+    `貸方: ${args.content.creditAccount} / ${args.content.creditTax} / ${args.content.creditAmount.toLocaleString('ja-JP')}円`,
   ];
   if (args.channel === '受領請求書') {
     lines.push('本登録するとき、このファイルを仕訳の証憑として付けます。');
@@ -137,6 +144,7 @@ export function mergeNotice(items: LedgerItem[], notice: IntakeNotice): { items:
     };
   }
   const current = items[index];
+  if (current.status === '見送り') return { items, post: false };
   if (current.fingerprint === notice.fingerprint) return { items, post: false };
   const next = items.slice();
   next[index] = {
@@ -144,6 +152,7 @@ export function mergeNotice(items: LedgerItem[], notice: IntakeNotice): { items:
     status: notice.status,
     fingerprint: notice.fingerprint,
     text: notice.text,
+    mf: notice.status === '確認待ち' ? notice.mf ?? current.mf : undefined,
     approvedFingerprint: undefined,
     slackTs: undefined,
   };
@@ -167,7 +176,7 @@ export function latestReply(
 export function applyReply(item: LedgerItem, replyText: string | undefined): LedgerItem {
   if (!replyText) return item;
   const reply = parseReply(replyText);
-  if (reply === '対象外' || item.status === 'リンクのみ' || item.status === '登録済み') return item;
+  if (reply === '対象外' || item.status === 'リンクのみ' || item.status === '登録済み' || item.status === '見送り') return item;
   if (reply === '保留') return { ...item, status: '保留', approvedFingerprint: undefined };
   if (reply === '修正') return { ...item, status: '質問中', approvedFingerprint: undefined };
   if (item.status !== '確認待ち' && item.status !== '照合できない') return item;
@@ -175,6 +184,7 @@ export function applyReply(item: LedgerItem, replyText: string | undefined): Led
 }
 
 export function planRegistration(item: LedgerItem): RegisterPlan {
+  if (item.status === '見送り') return { type: 'スキップ' };
   if (item.status === '登録済み' && (item.channel !== '受領請求書' || item.voucherAttached)) {
     return { type: 'スキップ' };
   }

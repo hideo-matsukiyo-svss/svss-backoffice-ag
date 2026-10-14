@@ -135,6 +135,15 @@ test('定型の返信だけが登録でき、内容が変わると承認は消�
   const changed = { ...approved, fingerprint: 'other', approvedFingerprint: undefined, journalId: undefined };
   assert.equal(planRegistration(changed).type, '止める');
   assert.equal(applyReply(item, '保留').status, '保留');
+  const skipped: LedgerItem = { ...item, status: '見送り' };
+  assert.equal(mergeNotice([skipped], {
+    key: item.key,
+    channel: item.channel,
+    status: '確認待ち',
+    fingerprint: 'next',
+    text: '再度',
+  }).post, false);
+  assert.equal(planRegistration({ ...skipped, approvedFingerprint: skipped.fingerprint }).type, 'スキップ');
   assert.equal(applyReply({ ...item, status: '質問中' }, '登録してよい').approvedFingerprint, undefined);
   const merged = mergeNotice([approved], { key: item.key, channel: item.channel, fingerprint: 'next', text: '再度', status: '確認待ち' });
   assert.equal(merged.post, true);

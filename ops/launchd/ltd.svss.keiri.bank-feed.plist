@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 経理AG 連携明細（バクラク・GMO）。毎朝9時に起動。スリープ中だった場合は復帰後に1回動く。 -->
+<!-- 入れ方: cp このファイル ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ltd.svss.keiri.bank-feed.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ltd.svss.keiri.bank-feed</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/hideomatsukiyo/Projects/backoffice-ai/svss-backoffice-ag</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/npm</string>
+    <string>run</string>
+    <string>--silent</string>
+    <string>bank-feed</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/hideomatsukiyo/Library/Logs/svss-backoffice/bank-feed.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/hideomatsukiyo/Library/Logs/svss-backoffice/bank-feed.log</string>
+</dict>
+</plist>

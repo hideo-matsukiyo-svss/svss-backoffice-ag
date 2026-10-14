@@ -7,6 +7,7 @@ import { postMessage, listThreadReplies } from '../../../shared/slack/client.js'
 import { REVIEW_NOTIFY } from '../config/notify.js';
 import { createDriveReader, scanDriveExpenses } from '../logic/expenses/drive-expenses.js';
 import { driveChanges, type DriveSnap } from '../logic/intake/drive-diff.js';
+import type { AccountMaster } from '../logic/intake/estimate-accounts.js';
 import { planIntake, type IntakeMail } from '../logic/intake/plan.js';
 import {
   applyReply,
@@ -17,7 +18,10 @@ import {
   type JournalPoster,
   type LedgerItem,
 } from '../logic/intake/confirm.js';
-import { fetchInvoiceMails } from '../tools/submissions.js';
+import { fetchInvoiceMails, invoiceImpersonate } from '../tools/submissions.js';
+import { createGmailClient } from '../../../shared/google/gmail.js';
+import { createAccountingClient, exchangeApiKey } from '../logic/intake/mf-client.js';
+import { createMfPoster } from '../logic/intake/mf-poster.js';
 
 const LEDGER = resolve('.data/journal-intake.json');
 const DRIVE_SNAPSHOT = resolve('.data/journal-drive-snapshot.json');
@@ -37,6 +41,7 @@ type Deps = {
   writeLedger: (items: LedgerItem[]) => Promise<void>;
   post: (text: string) => Promise<{ ok: boolean; ts?: string }>;
   replies: (threadTs: string) => Promise<{ ts: string; text: string; botId?: string }[]>;
+  loadMaster?: () => Promise<AccountMaster | undefined>;
   poster?: JournalPoster;
 };
 
@@ -46,6 +51,27 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
   } catch {
     return fallback;
   }
+}
+
+async function connectPoster(ledger: LedgerItem[]): Promise<JournalPoster | undefined> {
+  const apiKey = env('MF_API_KEY');
+  const officeCode = env('MF_OFFICE_CODE');
+  if (!apiKey || !officeCode) return undefined;
+  const token = await exchangeApiKey(apiKey);
+  const client = createAccountingClient({ officeCode, accessToken: token.accessToken });
+  return createMfPoster({
+    client,
+    draftOf: (key) => ledger.find((item) => item.key === key)?.mf,
+    async loadVoucher(item) {
+      const prefix = 'vendor_invoice_email|';
+      const subject = invoiceImpersonate();
+      if (!item.key.startsWith(prefix) || !subject) return null;
+      const mail = await createGmailClient(subject).getMessage(item.key.slice(prefix.length));
+      if (!mail.pdfContent?.byteLength) return null;
+      const named = mail.attachments?.find((file) => file.filename.toLowerCase().endsWith('.pdf'))?.filename;
+      return { fileName: named || 'invoice.pdf', bytes: mail.pdfContent };
+    },
+  });
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {
@@ -86,6 +112,13 @@ function defaultDeps(): Deps {
       const rows = await listThreadReplies({ channel: REVIEW_NOTIFY.slackChannelId, threadTs });
       return rows.map((row) => ({ ts: row.ts, text: row.text, botId: row.botId }));
     },
+    async loadMaster() {
+      const apiKey = env('MF_API_KEY');
+      const officeCode = env('MF_OFFICE_CODE');
+      if (!apiKey || !officeCode) return undefined;
+      const token = await exchangeApiKey(apiKey);
+      return createAccountingClient({ officeCode, accessToken: token.accessToken }).master();
+    },
   };
 }
 
@@ -118,7 +151,13 @@ export async function runJournalIntake(deps: Deps = defaultDeps()): Promise<Jour
     notes.push(error instanceof Error ? error.message : '立替フォルダを読めません');
   }
 
-  const notices = await planIntake({ mails, driveChanges: changes });
+  let master: AccountMaster | undefined;
+  try {
+    master = await deps.loadMaster?.();
+  } catch (error) {
+    notes.push(error instanceof Error ? error.message : 'MFの科目一覧を読めません');
+  }
+  const notices = await planIntake({ mails, driveChanges: changes, master });
   let ledger = await deps.readLedger();
   let posted = 0;
   for (const notice of notices) {
@@ -138,6 +177,7 @@ export async function runJournalIntake(deps: Deps = defaultDeps()): Promise<Jour
     if (index >= 0) ledger[index] = { ...ledger[index], slackTs: result.ts };
   }
 
+  let poster = deps.poster;
   for (let index = 0; index < ledger.length; index++) {
     const item = ledger[index];
     if (!item.slackTs) continue;
@@ -150,14 +190,29 @@ export async function runJournalIntake(deps: Deps = defaultDeps()): Promise<Jour
     }
     const next = applyReply(item, latestReply(replies, item.slackTs));
     const plan = planRegistration(next);
-    if (!deps.poster) {
+    if (plan.type === '仕訳を登録' && !next.mf) {
+      notes.push(`${next.key}: 科目IDが無いので、MFには送っていません`);
+      ledger[index] = next;
+      continue;
+    }
+    if (!poster && (plan.type === '仕訳を登録' || plan.type === '証憑だけ付ける')) {
+      try {
+        poster = await connectPoster(ledger);
+      } catch (error) {
+        notes.push(error instanceof Error ? error.message : 'MFに接続できません');
+        ledger[index] = next;
+        continue;
+      }
+    }
+    if (!poster) {
       if (plan.type === '仕訳を登録' || plan.type === '証憑だけ付ける') {
-        notes.push(`${next.key}: 「登録してよい」を受けました。MFへの本登録はまだ接続していません`);
+        notes.push(`${next.key}: 「登録してよい」を受けました。MFのAPIキーか事業者番号がありません`);
       }
       ledger[index] = next;
       continue;
     }
-    ledger[index] = await commitApproved(next, deps.poster);
+    ledger[index] = next;
+    ledger[index] = await commitApproved(ledger[index], poster);
   }
 
   await deps.writeLedger(ledger);

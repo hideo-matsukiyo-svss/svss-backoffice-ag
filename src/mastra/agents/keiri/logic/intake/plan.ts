@@ -11,6 +11,7 @@ import {
 } from './confirm.js';
 import type { DriveChange } from './drive-diff.js';
 import { fetchInvoicePdf, type FetchPdfDeps, type FetchPdfResult } from './fetch-pdf.js';
+import { draftFromGuess, guessAccounts, type AccountGuess, type AccountMaster } from './estimate-accounts.js';
 import { readInvoiceFields, type InvoiceReading } from './invoice-fields.js';
 import { planMailFile, type MailFileInput } from './mail-file.js';
 import { pdfPlainText } from './pdf-text.js';
@@ -21,7 +22,7 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function questionFingerprint(sha: string, fileLabel: string, reading?: InvoiceReading): string {
+function questionFingerprint(sha: string, fileLabel: string, reading?: InvoiceReading, guess?: AccountGuess): string {
   if (!reading) return `q|${sha}|${fileLabel}`;
   const description = (reading.description ?? '').replaceAll('|', '');
   return [
@@ -33,7 +34,18 @@ function questionFingerprint(sha: string, fileLabel: string, reading?: InvoiceRe
     description,
     reading.qualified,
     reading.qualifiedNumber ?? '',
+    guess?.debitAccount ?? '',
+    guess?.subAccount?.name ?? '',
+    guess?.ambiguousSubs.join(',') ?? '',
   ].join('|');
+}
+
+function accountNote(guess: AccountGuess | undefined): string {
+  if (!guess) return '科目は摘要から決まりませんでした。';
+  const line = `科目の見込み: 借方 ${guess.debitAccount}（${guess.debitTax}） / 貸方 ${guess.creditAccount}（${guess.creditTax}）`;
+  if (guess.ambiguousSubs.length > 0) return `${line}\n補助科目が複数あるため、確認依頼は出していません。`;
+  if (!guess.subAccount) return `${line}\n未払費用の補助科目が一人に定まりません。確認依頼は出していません。`;
+  return line;
 }
 
 function fileNotice(args: {
@@ -43,6 +55,7 @@ function fileNotice(args: {
   sha: string;
   reason: string;
   reading?: InvoiceReading;
+  master?: AccountMaster;
   content?: ConfirmContent;
 }): IntakeNotice {
   if (args.content && args.content.fileSha256 === args.sha) {
@@ -54,16 +67,54 @@ function fileNotice(args: {
       text: confirmationText({ channel: args.channel, fileLabel: args.fileLabel, content: args.content }),
     };
   }
+  const subs = args.master?.accounts.find((account) => account.name === '未払費用')?.subAccounts ?? [];
+  const guess = args.reading ? guessAccounts({
+    description: args.reading.description,
+    fileLabel: args.fileLabel,
+    subAccounts: subs,
+  }) : undefined;
+  const draft = args.reading?.date && args.reading.amount != null && args.reading.description && guess && args.master
+    ? draftFromGuess({
+      guess,
+      master: args.master,
+      transactionDate: args.reading.date,
+      amount: args.reading.amount,
+      remark: args.reading.description,
+      qualified: args.reading.qualified,
+    })
+    : undefined;
+  if (draft && args.reading?.date && args.reading.amount != null && guess?.subAccount) {
+    const content: ConfirmContent = {
+      transactionDate: args.reading.date,
+      debitAccount: guess.debitAccount,
+      debitTax: guess.debitTax,
+      debitAmount: args.reading.amount,
+      creditAccount: `${guess.creditAccount}（${guess.subAccount.name}）`,
+      creditTax: guess.creditTax,
+      creditAmount: args.reading.amount,
+      fileSha256: args.sha,
+      description: args.reading.description,
+    };
+    return {
+      key: args.key,
+      channel: args.channel,
+      status: '確認待ち',
+      fingerprint: contentFingerprint(content),
+      text: confirmationText({ channel: args.channel, fileLabel: args.fileLabel, content }),
+      mf: draft,
+    };
+  }
   return {
     key: args.key,
     channel: args.channel,
     status: '質問中',
-    fingerprint: questionFingerprint(args.sha, args.fileLabel, args.reading),
+    fingerprint: questionFingerprint(args.sha, args.fileLabel, args.reading, guess),
     text: questionText({
       channel: args.channel,
       fileLabel: args.fileLabel,
       reason: args.reason,
       reading: args.reading,
+      accountNote: args.reading ? accountNote(guess) : undefined,
     }),
   };
 }
@@ -77,6 +128,7 @@ export async function planIntake(args: {
   mails: IntakeMail[];
   driveChanges: DriveChange[];
   ready?: Record<string, ConfirmContent | undefined>;
+  master?: AccountMaster;
   fetchPdf?: (url: string) => Promise<FetchPdfResult>;
   fetchDeps?: FetchPdfDeps;
 }): Promise<IntakeNotice[]> {
@@ -115,6 +167,7 @@ export async function planIntake(args: {
         sha: fetched.sha256,
         reason: '添付の代わりに、URLからPDFを取得しました。',
         reading: await readingOf(fetched.bytes),
+        master: args.master,
         content: args.ready?.[key],
       }));
       continue;
@@ -129,6 +182,7 @@ export async function planIntake(args: {
         ? 'PDFから項目を読めませんでした。'
         : 'PDFの中身が無いため、日付と金額はまだ取れません。',
       reading: await readingOf(mail.pdfContent),
+      master: args.master,
       content: args.ready?.[key],
     }));
   }
