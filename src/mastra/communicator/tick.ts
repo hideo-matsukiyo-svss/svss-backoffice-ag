@@ -2,9 +2,7 @@
 // 登録された部門ランナーを順に回すハブ。
 // Q&A と契約ドラフトはイベント入口（npm run qa / contract-draft）。
 
-import { invoiceFollowWorkflow } from '../agents/keiri/workflows/invoice-follow.workflow.js';
-import { targetMonthOf } from '../agents/keiri/logic/reconcile.js';
-import { notifyPending, notifyPosted, type NotifyResult } from './notify.js';
+import { notifyPosted } from './notify.js';
 import { runInvoiceSend, type InvoiceSendRun } from '../agents/keiri/runners/invoice-send.js';
 import { runJournalBatch, type JournalRun } from '../agents/keiri/runners/journal.js';
 import { runJournalIntake, type JournalIntakeRun } from '../agents/keiri/runners/journal-intake.js';
@@ -16,12 +14,6 @@ export type TickInput = {
 };
 
 export type TickResult = {
-  follow: {
-    status: string;
-    result?: unknown;
-    error?: unknown;
-    notify: NotifyResult;
-  };
   send: InvoiceSendRun;
   journal: JournalRun;
   intake: JournalIntakeRun;
@@ -39,17 +31,6 @@ async function safe<T>(label: string, fn: () => Promise<T>, fallback: T): Promis
 }
 
 export async function tick(input: TickInput): Promise<TickResult> {
-  const run =
-    (await (invoiceFollowWorkflow as any).createRunAsync?.()) ??
-    (await (invoiceFollowWorkflow as any).createRun());
-  const res = await run.start({ inputData: { today: input.today } });
-
-  let followNotify: NotifyResult = { skipped: true, reason: 'workflow 未成功', items: [] };
-  if (res.status === 'success') {
-    const month = targetMonthOf(input.today);
-    followNotify = await notifyPending(input.today, month, res.result);
-  }
-
   const send = await safe(
     'invoice-send',
     () => runInvoiceSend(input.today),
@@ -89,12 +70,6 @@ export async function tick(input: TickInput): Promise<TickResult> {
   ]);
 
   return {
-    follow: {
-      status: res.status,
-      result: res.status === 'success' ? res.result : undefined,
-      error: (res as { error?: unknown }).error,
-      notify: followNotify,
-    },
     send,
     journal,
     intake,

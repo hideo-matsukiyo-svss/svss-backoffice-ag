@@ -1,8 +1,6 @@
-// invoice@ の受信メールを、突合が読む提出記録へ変換する。AIは使わない。
-// 対象月が1つに決まらないメールは月を空にし、突合側で要確認にする。
+// invoice@ の受信メールを読むための小道具（差出人・受信日・対象月・PDF有無・検索条件）。AIは使わない。
 
 import type { FetchedMail } from '../../../shared/google/gmail.js';
-import type { Submission } from './types.js';
 
 const MONTH_PATTERNS = [
   /(20\d{2})\s*年\s*(\d{1,2})\s*月/g,
@@ -48,20 +46,6 @@ export function mailHasPdf(mail: FetchedMail): boolean {
     const mime = attachment.mimeType.toLowerCase();
     return mime === 'application/pdf' || /\.pdf$/i.test(attachment.filename);
   });
-}
-
-/** 件名と本文から対象月がちょうど1つ取れたときだけ採用する。 */
-export function mailToSubmission(mail: FetchedMail): Submission {
-  const from = parseFromHeader(mail.sender);
-  const months = targetMonthsIn(`${mail.subject}\n${mail.plaintextBody}`);
-  return {
-    fromEmail: from.email,
-    workerName: from.name,
-    receivedAt: receivedDateInTokyo(mail.date),
-    subject: mail.subject,
-    hasPdf: mailHasPdf(mail),
-    targetMonth: months.length === 1 ? months[0] : '',
-  };
 }
 
 export const INVOICE_GROUP = 'invoice@svss.ltd';

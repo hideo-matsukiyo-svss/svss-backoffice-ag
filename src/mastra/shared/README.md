@@ -5,7 +5,6 @@
 ```
 notion/     Notion クライアント
 gold/       判断ログの冪等書き込み
-silver/     稼働者リスト（社員・BP DB）
 slack/      Slack 投稿（chat.postMessage）
 google/     Gmail / Drive / Sheets（ドメイン委任 JWT。未設定なら使わない）
 holidays.ts / businessDays.ts

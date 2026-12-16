@@ -2,8 +2,5 @@
 // Communicator は判断を持たず、tick からワークフローを起動する。
 
 import { Mastra } from '@mastra/core';
-import { invoiceFollowWorkflow, reinstructWorkflow } from './agents/keiri/index.js';
 
-export const mastra = new Mastra({
-  workflows: { invoiceFollowWorkflow, reinstructWorkflow },
-});
+export const mastra = new Mastra({});

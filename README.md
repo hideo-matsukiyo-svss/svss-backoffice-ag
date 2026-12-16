@@ -22,7 +22,7 @@ GitHub リポジトリは [svss-backoffice-ag](https://github.com/hideo-matsukiy
 
 ```bash
 npm install
-npm start           # Communicator tick（経理フォロー＋送付＋仕訳判定＋契約PDF取込）
+npm start           # Communicator tick（請求書送付＋仕訳判定＋契約PDF取込）
 npm test            # 経理・法務・Q&A の純粋ロジック
 npm run qa          # Q&A AG（QUESTION=... ASKER=...）
 npm run qa:slack    # Q&A の Slack 待受（質問が来たらスレッドへ返す）
@@ -33,12 +33,6 @@ npm run dev         # Mastra Studio（http://localhost:4111）
 ```
 
 別の日付で試す: `RUN_DATE=2026-09-01 npm start`
-
-経理担当者の割り込み（HITL）:
-
-```bash
-TARGET=w003 INSTRUCTION="明日中にご送付ください" BY=松清 npm run reinstruct
-```
 
 請求書送付の人数回答:
 
@@ -53,9 +47,7 @@ npm run contracts:init
 CONTRACT_INTAKE_FOLDER_ID=フォルダID npm run contracts:sync-folder
 ```
 
-> `npm run dev` 後、Studio で `invoiceFollowWorkflow` を選び、`{ "today": "2026-09-02" }` を渡すと UI 上で実行できます。
-
-AIのAPIキーは不要です（判断は純ロジック）。`.env` に Notion トークンを入れると Silver／Gold に実接続します。
+AIのAPIキーは不要です（判断は純ロジック）。`.env` に Notion トークンを入れると Gold・契約書情報一覧に実接続します。
 Slack は `.env` に `SLACK_BOT_TOKEN` を入れると `#svss_notification_backoffice_test` へ投稿します。未設定ならコンソール上のモックです。
 
 ---
@@ -72,9 +64,9 @@ Slack は `.env` に `SLACK_BOT_TOKEN` を入れると `#svss_notification_backo
 ```
 src/mastra/
   communicator/     起動（tick）。判断は持たない
-  shared/           Notion / Gold / Silver / Slack / 営業日
+  shared/           Notion / Gold / Slack / Google / 営業日
   agents/
-    keiri/          経理AG（請求フォロー・送付・仕訳判定・立替経費）
+    keiri/          経理AG（受領請求書の確認・請求送付・仕訳・立替経費）
     houmu/          法務AG（契約ドラフト）
     qa/             Q&A取りまとめAG（開示制御・KB）
   index.ts          Studio への登録
@@ -97,32 +89,34 @@ npm run test:houmu
 
 | ファイル | 何を決める |
 |---|---|
-| `src/mastra/agents/keiri/logic/schedule.ts` | 何営業日に初回／リマインド／締めするか |
-| `src/mastra/agents/keiri/logic/reconcile.ts` | 未提出／提出済み／要確認の線引き |
-| `src/mastra/agents/keiri/logic/message.ts` | 督促メールの文面 |
-| `src/mastra/agents/keiri/data/submissions.mock.ts` | 試すためのダミー受信メール |
-| `src/mastra/shared/silver/workers.mock.ts` | 試すためのダミー稼働者リスト |
+| `src/mastra/agents/keiri/logic/receipt/slots.ts` | 受領請求書の確認枠（第1営業日12:00・16:00、第2営業日9:00） |
+| `src/mastra/agents/keiri/logic/receipt/calendar.ts` | 会社の休日（確定した年だけ。未確定の年は保留） |
+| `src/mastra/agents/keiri/logic/receipt/reconcile.ts` | 受領済み／未着／要確認などの線引き、再送の重複防止 |
+| `src/mastra/agents/keiri/logic/receipt/drafts.ts` | 受領返信と督促の文面（手順書の定型文） |
 
-数字や文言を書き換えて `npm start` すれば、すぐ結果が変わります。
+文言や線引きを変えたら `npm run test:keiri` で確かめます。
 
 ---
 
-## 仕組み（経理AG / 請求書フォロー）
+## 仕組み（経理AG / 受領請求書の確認）
+
+Notion「受領請求書の保管・未着確認」§1〜3 に合わせる。
 
 ```
-稼働者リスト × 受信メールを突合 → 4分類
-  → 営業日ステージを決める → 未提出者への下書き
-  → Gold に冪等記録（二重督促防止）＋ Silver へ書き戻し
+確認枠（第1営業日12:00・16:00、第2営業日9:00 / 前月計上分の差分）
+  → 受領（原本・請求番号・計上月）と契約・計上済みを照合
+  → 未計上候補の一覧 ＋ 期限が来た未着分の督促下書き
 ```
 
-- **機械判定**（突合・段階）は AI を使わない。毎回同じ結果。
-- 送信そのものは**やらない**。人が見てから送る前提の下書きです。
-- Communicator は「回す」だけ。督促すべきかの判断は経理AGが持ちます。
+- **機械判定**は AI を使わない。取得できない経路があれば「要確認」にして未着と断定しない。
+- 受領返信・督促は**下書きまで**。送信・MF登録・振込はしない。
+- 第1営業日18:00の社内未着報告は別枠。督促案は重ねない。
+- 実データの接続と定期実行への登録はまだ（`runners/receipt-check.ts` は取得元を注入して動く）。
 
 ---
 
 ## 次の一歩
 
-1. `INVOICE_SOURCE=gmail` と `INVOICE_GMAIL_IMPERSONATE=受信するユーザー` で、グループ invoice@ 宛の提出メールを実読取する（委任はユーザー。グループアドレスは委任できない）
+1. 受領請求書の確認に、契約書一覧（支払側）・Gmail・Drive・MF の実データをつなぐ。2027年の会社の休日を登録する
 2. Q&A は `npm run qa:slack`。回答者IDとメンション先を `.env` に入れる
 3. MF `postJournals` は仕訳判定が安定してから

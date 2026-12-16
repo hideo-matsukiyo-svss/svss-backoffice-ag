@@ -1,8 +1,7 @@
 import assert from 'node:assert';
-import { closeId } from './judgment.js';
 import {
   invoiceMailQuery,
-  mailToSubmission,
+  mailHasPdf,
   parseFromHeader,
   receivedDateInTokyo,
   targetMonthsIn,
@@ -15,9 +14,6 @@ function check(label: string, cond: boolean) {
   passed++;
   console.log(`✓ ${label}`);
 }
-
-check('締めキーは対象月で1つ', closeId('2026-08') === '2026-08_keiri_close');
-check('別の月は別キー', closeId('2026-08') !== closeId('2026-09'));
 
 const from = parseFromHeader('"佐藤 花子" <Sato.Hanako@example.com>');
 check('差出人アドレスは小文字', from.email === 'sato.hanako@example.com' && from.name === '佐藤 花子');
@@ -43,17 +39,8 @@ function mail(partial: Partial<FetchedMail>): FetchedMail {
   };
 }
 
-const ready = mailToSubmission(mail({}));
-check('提出記録になる', ready.fromEmail === 'sato.hanako@example.com' && ready.hasPdf && ready.targetMonth === '2026-08');
-
-const ambiguous = mailToSubmission(mail({
-  subject: '請求書',
-  plaintextBody: '2026年7月分と2026年8月分',
-}));
-check('月が2つなら空', ambiguous.targetMonth === '');
-
-const noPdf = mailToSubmission(mail({ attachments: [{ filename: 'note.txt', mimeType: 'text/plain' }] }));
-check('PDF以外は添付なし', noPdf.hasPdf === false);
+check('PDF添付あり', mailHasPdf(mail({})));
+check('PDF以外は添付なし', !mailHasPdf(mail({ attachments: [{ filename: 'note.txt', mimeType: 'text/plain' }] })));
 
 check(
   '検索はグループ宛の新しいメール',
