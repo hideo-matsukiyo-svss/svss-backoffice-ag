@@ -318,11 +318,12 @@ test('これまでと同じ取引は確認なしで登録してまとめで報�
   assert.equal(journalized.length, 1);
   assert.equal(journalized[0].transaction_id, 't1');
   assert.match(posts[0].text, /確認なしでMFに登録しました（1件・計 17,845円）/);
-  assert.match(posts[0].text, /・10\/12 バクラク.*ANTHROPIC.*→ 通信費/);
+  assert.match(posts[0].text, /A1\. 10\/12 バクラク.*ANTHROPIC.*→ 通信費/);
   assert.match(posts[0].text, /1\. 10\/12 バクラク.*SUPABASE/);
   const auto = state.ledger.items.find((i) => i.txnId === 't1')!;
   assert.equal(auto.status, '登録済み');
   assert.equal(auto.reportedTs, '201.0');
+  assert.equal(auto.autoNo, 1);
   assert.equal(auto.no, undefined);
 
   state.replies = [{ ts: '300.0', text: '登録してよい' }];

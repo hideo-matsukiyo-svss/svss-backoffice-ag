@@ -44,7 +44,7 @@ export type Proposal = {
   counter: BranchSide;
   votes: number;
   total: number;
-  basis: '同じ取引内容' | '同じ取引先';
+  basis: '同じ取引内容' | '同じ取引先' | '今後もの指示' | 'Slackの指示';
 };
 
 const GENERIC_HEADS = new Set(['振込', '振替', '入金', '出金', '口座振替', 'ATM', 'カード', '利息', '手数料']);
@@ -119,6 +119,7 @@ export type RoutineRule = { minCount: number; minRatio: number };
 
 /** これまでと同じ取引：取引内容が同じ過去仕訳が minCount 件以上あり、minRatio 以上が同じ科目。確認なしで登録してよい。 */
 export function isRoutine(proposal: Proposal | undefined, rule: RoutineRule): boolean {
+  if (proposal?.basis === '今後もの指示') return true;
   if (!proposal || proposal.basis !== '同じ取引内容') return false;
   return proposal.total >= rule.minCount && proposal.votes / proposal.total >= rule.minRatio;
 }

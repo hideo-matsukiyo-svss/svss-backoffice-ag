@@ -19,7 +19,10 @@ export type FeedItem = {
   journalId?: string;
   error?: string;
   auto?: boolean;
+  autoNo?: number;
   reportedTs?: string;
+  subAccountId?: string;
+  remark?: string;
 };
 
 export type FeedLedger = {
@@ -51,7 +54,14 @@ export function proposalLine(item: FeedItem): string {
   if (!item.proposal) return '   案なし：過去の仕訳が見つかりません。MFの画面で登録してください';
   const p = item.proposal;
   const where = item.side === 'EXPENSE' ? '借方' : '貸方';
-  return `   案：${where} ${sideLabel(p.counter)}　← 過去の${p.basis} ${p.votes}/${p.total}件${failed}`;
+  const basis = p.basis === '今後もの指示' ? '「今後も」の指示'
+    : p.basis === 'Slackの指示' ? 'Slackの指示'
+      : `過去の${p.basis} ${p.votes}/${p.total}件`;
+  return `   案：${where} ${sideLabel(p.counter)}　← ${basis}${failed}`;
+}
+
+export function counterLabel(item: FeedItem): string {
+  return item.proposal ? sideLabel(item.proposal.counter) : '';
 }
 
 function shorten(content: string, max = 70): string {
@@ -69,8 +79,8 @@ export function digestText(asks: FeedItem[], today: string, autoDone: FeedItem[]
   if (autoDone.length > 0) {
     const total = autoDone.reduce((sum, item) => sum + item.value, 0);
     lines.push('', `✅ これまでと同じ取引として、確認なしでMFに登録しました（${autoDone.length}件・計 ${yen(total)}）`);
-    for (const item of autoDone) lines.push(`・${head(item)} → ${item.proposal ? item.proposal.counter.accountName : ''}`);
-    lines.push('違っていたら、MFの画面で直してください。');
+    for (const item of autoDone) lines.push(`A${item.autoNo}. ${head(item)} → ${item.proposal ? item.proposal.counter.accountName : ''}`);
+    lines.push('違っていたら、このスレッドで「A3は支払手数料に」のように書いてください。');
   }
   if (asks.length === 0) return lines.join('\n');
   lines.push('', `📝 これまでと違う取引です。確認してください（${asks.length}件）`);
@@ -84,7 +94,8 @@ export function digestText(asks: FeedItem[], today: string, autoDone: FeedItem[]
     '・登録してよい … 案のある明細をすべて登録',
     '・登録してよい 1 3 … 指定した番号だけ登録',
     '・保留 2 … その番号は登録しない',
-    '科目を変えるときは、MFの画面で仕訳してください。翌日以降、この一覧から外れます。見ただけでは登録しません。',
+    '・「1は支払手数料、課税仕入10%で登録して」のように、科目や税区分を直す指示も書けます。「今後も」と書くと次から同じ科目で自動登録します',
+    '見ただけでは登録しません。',
   );
   return lines.join('\n');
 }

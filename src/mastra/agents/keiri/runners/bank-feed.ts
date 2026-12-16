@@ -17,7 +17,8 @@ import {
   type FeedLedger,
 } from '../logic/feed/ledger.js';
 import { createFeedClient, journalizeRequest, type FeedClient } from '../logic/feed/mf-feed.js';
-import { isRoutine, suggest, type ConnectedSub, type FeedTxn, type RoutineRule } from '../logic/feed/suggest.js';
+import { ruleFor, type FeedRule } from '../logic/feed/rules.js';
+import { isRoutine, suggest, type ConnectedSub, type FeedTxn, type Proposal, type RoutineRule } from '../logic/feed/suggest.js';
 
 const LEDGER = resolve('.data/bank-feed.json');
 const WINDOW_DAYS = 90;
@@ -45,6 +46,9 @@ export type BankFeedDeps = {
   digestHour: number;
   backfill: boolean;
   routine?: RoutineRule;
+  rules?: FeedRule[];
+  /** false のとき返信は読まない（常駐の会話プロセスが読む）。 */
+  handleReplies?: boolean;
 };
 
 export function addDays(ymd: string, days: number): string {
@@ -66,6 +70,7 @@ function itemOf(txn: FeedTxn, sub: ConnectedSub, status: FeedItem['status']): Fe
     value: txn.value,
     source: sub.serviceName.includes('バクラク') ? 'バクラク' : sub.serviceName.includes('GMO') ? 'GMO' : sub.serviceName,
     status,
+    subAccountId: sub.id,
   };
 }
 
@@ -110,7 +115,10 @@ export async function runBankFeed(deps: BankFeedDeps): Promise<BankFeedRun> {
     }
     for (const txn of fresh) {
       const sub = subById.get(mfId(txn.connectedSubAccountId))!;
-      const proposal = suggest(txn, sub, history);
+      const rule = ruleFor(deps.rules ?? [], sub.id, txn.side, txn.content);
+      const proposal: Proposal | undefined = rule
+        ? { counter: rule.counter, votes: 1, total: 1, basis: '今後もの指示' }
+        : suggest(txn, sub, history);
       const item: FeedItem = { ...itemOf(txn, sub, proposal ? '確認待ち' : '案なし'), proposal };
       if (proposal && deps.routine && isRoutine(proposal, deps.routine)) {
         try {
@@ -132,17 +140,20 @@ export async function runBankFeed(deps: BankFeedDeps): Promise<BankFeedRun> {
   const pending = items
     .filter((item) => (item.status === '確認待ち' || item.status === '案なし') && !item.digestTs)
     .sort(byDate);
-  const autoDone = items.filter((item) => item.auto && item.status === '登録済み' && !item.reportedTs).sort(byDate);
+  const autoDone = items
+    .filter((item) => item.auto && item.status === '登録済み' && !item.reportedTs)
+    .sort(byDate)
+    .map((item, index) => ({ ...item, autoNo: index + 1 }));
   if ((pending.length > 0 || autoDone.length > 0) && deps.hour >= deps.digestHour && lastDigestDate !== deps.today) {
     const numbered = pending.map((item, index) => ({ ...item, no: index + 1 }));
     const posted = await deps.post(digestText(numbered, deps.today, autoDone));
     if (posted.ok && posted.ts) {
       const byId = new Map(numbered.map((item) => [item.txnId, item]));
-      const reported = new Set(autoDone.map((item) => item.txnId));
+      const reported = new Map(autoDone.map((item) => [item.txnId, item.autoNo]));
       items = items.map((item) => {
         const hit = byId.get(item.txnId);
         if (hit) return { ...item, no: hit.no, digestTs: posted.ts };
-        return reported.has(item.txnId) ? { ...item, reportedTs: posted.ts } : item;
+        return reported.has(item.txnId) ? { ...item, reportedTs: posted.ts, autoNo: reported.get(item.txnId) } : item;
       });
       lastDigestDate = deps.today;
       run.digestPosted = true;
@@ -151,7 +162,9 @@ export async function runBankFeed(deps: BankFeedDeps): Promise<BankFeedRun> {
     }
   }
 
-  const digests = [...new Set(items.filter((item) => isOpen(item) && item.digestTs).map((item) => item.digestTs!))];
+  const digests = deps.handleReplies === false
+    ? []
+    : [...new Set(items.filter((item) => isOpen(item) && item.digestTs).map((item) => item.digestTs!))];
   for (const digestTs of digests) {
     try {
       const applied = applyFeedReplies(items, digestTs, await deps.replies(digestTs));
@@ -192,7 +205,7 @@ export async function runBankFeed(deps: BankFeedDeps): Promise<BankFeedRun> {
   return run;
 }
 
-async function readLedgerFile(): Promise<FeedLedger> {
+export async function readLedgerFile(): Promise<FeedLedger> {
   try {
     return JSON.parse(await readFile(LEDGER, 'utf8')) as FeedLedger;
   } catch {
@@ -200,7 +213,7 @@ async function readLedgerFile(): Promise<FeedLedger> {
   }
 }
 
-async function writeLedgerFile(ledger: FeedLedger): Promise<void> {
+export async function writeLedgerFile(ledger: FeedLedger): Promise<void> {
   await mkdir(dirname(LEDGER), { recursive: true });
   await writeFile(LEDGER, JSON.stringify(ledger, null, 2) + '\n', { mode: 0o600 });
 }
@@ -243,6 +256,7 @@ export function defaultBankFeedDeps(): BankFeedDeps {
     services: (env('BANK_FEED_SERVICES') ?? 'バクラク,GMO').split(',').map((name) => name.trim()).filter(Boolean),
     digestHour: Number(env('BANK_FEED_DIGEST_HOUR') ?? '9'),
     backfill: env('BANK_FEED_BACKFILL') === '1',
+    handleReplies: env('KEIRI_TALK') !== '1',
     routine: env('BANK_FEED_AUTO') === '0'
       ? undefined
       : {

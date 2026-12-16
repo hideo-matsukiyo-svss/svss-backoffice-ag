@@ -20,6 +20,7 @@ export type SlackInbound = {
   user: string;
   text: string;
   botId?: string;
+  latestReply?: string;
 };
 
 export type SlackPostResult = {
@@ -71,6 +72,7 @@ type SlackApiMessage = {
   ts?: string;
   thread_ts?: string;
   subtype?: string;
+  latest_reply?: string;
 };
 
 function asInbound(channel: string, row: SlackApiMessage): SlackInbound | undefined {
@@ -82,6 +84,7 @@ function asInbound(channel: string, row: SlackApiMessage): SlackInbound | undefi
     user: row.user ?? '',
     text: row.text,
     botId: row.bot_id,
+    latestReply: row.latest_reply,
   };
 }
 

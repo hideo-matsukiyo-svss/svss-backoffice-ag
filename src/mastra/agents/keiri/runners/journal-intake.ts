@@ -23,7 +23,8 @@ import { createGmailClient } from '../../../shared/google/gmail.js';
 import { createAccountingClient, exchangeApiKey } from '../logic/intake/mf-client.js';
 import { createMfPoster } from '../logic/intake/mf-poster.js';
 
-const LEDGER = resolve('.data/journal-intake.json');
+export const INTAKE_LEDGER = resolve('.data/journal-intake.json');
+const LEDGER = INTAKE_LEDGER;
 const DRIVE_SNAPSHOT = resolve('.data/journal-drive-snapshot.json');
 
 export type JournalIntakeRun = {
@@ -53,7 +54,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
-async function connectPoster(ledger: LedgerItem[]): Promise<JournalPoster | undefined> {
+export async function connectPoster(ledger: LedgerItem[]): Promise<JournalPoster | undefined> {
   const apiKey = env('MF_API_KEY');
   const officeCode = env('MF_OFFICE_CODE');
   if (!apiKey || !officeCode) return undefined;
@@ -178,7 +179,9 @@ export async function runJournalIntake(deps: Deps = defaultDeps()): Promise<Jour
   }
 
   let poster = deps.poster;
-  for (let index = 0; index < ledger.length; index++) {
+  // 常駐の会話プロセス（KEIRI_TALK=1）が返信を読むときは、ここでは読まない。古い返信で承認し直さないため。
+  const handleReplies = env('KEIRI_TALK') !== '1';
+  for (let index = 0; handleReplies && index < ledger.length; index++) {
     const item = ledger[index];
     if (!item.slackTs) continue;
     let replies: { ts: string; text: string; botId?: string }[] = [];
