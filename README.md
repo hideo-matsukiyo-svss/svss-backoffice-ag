@@ -13,16 +13,13 @@ GitHub リポジトリは [svss-backoffice-ag](https://github.com/hideo-matsukiy
 |---|---|---|
 | 経理: 仕訳確認の常駐（Slackのスレッド返信で直してMFに登録） | `npm run keiri:slack`（launchd） | 稼働中 |
 | 経理: 連携明細（バクラク・GMO）の仕訳案と自動登録 | 常駐の中で毎朝。単体は `npm run bank-feed` | 稼働中 |
-| Q&A: 社内Q&A（開示判定、Q&A_FAQ と Notion 本文から回答） | `npm run qa:slack` / `npm run qa` | 手動 |
 
 ## はじめ方
 
 ```bash
 npm install
-npm test            # 経理・Q&A のロジック
+npm test            # 経理のロジック
 npm run keiri:slack # 経理AG 常駐（KEIRI_SLACK_ONCE=1 で1回だけ）
-npm run qa:slack    # Q&A の Slack 待受
-QUESTION="SVSSは何の会社？" ASKER=ゲスト npm run qa
 npm run dev         # Mastra Studio（http://localhost:4111）
 ```
 
@@ -35,13 +32,11 @@ npm run dev         # Mastra Studio（http://localhost:4111）
 ```
 src/mastra/
   communicator/     Slack 通知。判断は持たない
-  shared/           Notion / Gold / Slack
+  shared/           Slack・環境変数
   agents/
     keiri/          経理AG（仕訳確認の常駐・連携明細）
-    qa/             Q&A取りまとめAG（開示制御・KB）
   index.ts          Studio への登録
 src/keiri-slack.ts  npm run keiri:slack
 src/bank-feed.ts    npm run bank-feed
-src/qa.ts / qa-slack.ts
 ops/launchd/        経理AG 常駐の launchd 設定
 ```
