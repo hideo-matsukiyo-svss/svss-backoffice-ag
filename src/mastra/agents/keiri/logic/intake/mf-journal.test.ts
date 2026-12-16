@@ -4,7 +4,6 @@ import { commitApproved, type LedgerItem } from './confirm.js';
 import { createAccountingClient, exchangeApiKey } from './mf-client.js';
 import { buildJournalRequest, journalMemo } from './mf-journal.js';
 import { createMfPoster } from './mf-poster.js';
-import { runJournalIntake } from '../../runners/journal-intake.js';
 
 const draft = {
   transactionDate: '2026-07-31',
@@ -94,31 +93,24 @@ test('承認済みで科目IDがあるときだけ仕訳を送り、証憑は仕
   assert.equal(JSON.parse(bodies[1]).voucher_files[0].file_data, Buffer.from([1, 2, 3]).toString('base64'));
 });
 
-test('科目IDが無い承認はMFを呼ばない', async () => {
-  let posted = false;
-  let ledger: LedgerItem[] = [{
+test('科目IDが無い承認はMFに仕訳を作らない', async () => {
+  const methods: string[] = [];
+  const fetchImpl = async (input: string, init?: RequestInit) => {
+    methods.push(init?.method ?? 'GET');
+    return new Response(JSON.stringify({ metadata: { total_pages: 1 }, journals: [] }), { status: 200 });
+  };
+  const client = createAccountingClient({ officeCode: '1234-5678', accessToken: 'jwt', fetchImpl });
+  const item: LedgerItem = {
     key: 'vendor_invoice_email|m',
     channel: '受領請求書',
     status: '確認待ち',
     fingerprint: 'fp',
+    approvedFingerprint: 'fp',
     text: '確認',
-    slackTs: '1',
-  }];
-  const result = await runJournalIntake({
-    loadMails: async () => [],
-    loadDrive: async () => null,
-    saveDriveBaseline: async () => undefined,
-    readLedger: async () => ledger,
-    writeLedger: async (items) => { ledger = items; },
-    post: async () => ({ ok: true, ts: '1' }),
-    replies: async () => [{ ts: '2', text: '登録してよい' }],
-    poster: {
-      async find() { return null; },
-      async postJournal() { posted = true; return { journalId: 'x' }; },
-      async attachVoucher() { posted = true; },
-    },
-  });
-  assert.equal(posted, false);
-  assert.equal(result.ledger[0].status, '確認待ち');
-  assert.equal(result.notes.some((note) => note.includes('科目IDが無い')), true);
+  };
+  const poster = createMfPoster({ client, draftOf: () => undefined, loadVoucher: async () => null });
+  const result = await commitApproved(item, poster);
+  assert.equal(result.status, '照合できない');
+  assert.equal(result.journalId, undefined);
+  assert.equal(methods.includes('POST'), false);
 });

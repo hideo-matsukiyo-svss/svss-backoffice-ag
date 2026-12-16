@@ -1,2 +1,1 @@
-export { tick } from './tick.js';
-export type { TickInput } from './tick.js';
+export { notifyPosted } from './notify.js';

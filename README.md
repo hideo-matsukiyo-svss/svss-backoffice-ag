@@ -1,122 +1,51 @@
-# バックオフィスAG基盤（Mastra）— 今はハブ / 将来は司令塔
+# バックオフィスAG基盤（Mastra）
 
-SVSS バックオフィスを **1つの Mastra 基盤** に載せるリポジトリです。
-Communicator が共通ハブになり、部門AG（経理・法務）をぶら下げます。
+SVSS バックオフィスの AG を **1つの Mastra 基盤** に載せるリポジトリです。
 GitHub リポジトリは [svss-backoffice-ag](https://github.com/hideo-matsukiyo-svss/svss-backoffice-ag) です（旧 `tokusoku-ag`、履歴はそのまま）。
+
+受領請求書・立替経費・請求書送付・契約書の保管・議事録などの定常業務は、別基盤（スサノオ）の実行タスクが担当します。台帳は Notion「実行タスク｜スケジュール・イベント」、手順の正本は Notion「業務マニュアル｜正本」です。このリポジトリには、スサノオと重ならない機能だけを置きます。
 
 ---
 
-## 開発環境の全体像
+## 機能
 
-```
-  GitHub (コードの家)
-     │
-     ▼
-  GitHub Codespaces（推奨）またはローカル
-     │
-     ▼
-  Mastra Cloud（本番。あとで）
-```
+| 機能 | 起動 | 状態 |
+|---|---|---|
+| 経理: 仕訳確認の常駐（Slackのスレッド返信で直してMFに登録） | `npm run keiri:slack`（launchd） | 稼働中 |
+| 経理: 連携明細（バクラク・GMO）の仕訳案と自動登録 | 常駐の中で毎朝。単体は `npm run bank-feed` | 稼働中 |
+| Q&A: 社内Q&A（開示判定、Q&A_FAQ と Notion 本文から回答） | `npm run qa:slack` / `npm run qa` | 手動 |
+| 法務: 契約書ドラフト | `npm run contract-draft` | 手動 |
 
 ## はじめ方
 
 ```bash
 npm install
-npm start           # Communicator tick（請求書送付＋仕訳判定＋契約PDF取込）
-npm test            # 経理・法務・Q&A の純粋ロジック
-npm run qa          # Q&A AG（QUESTION=... ASKER=...）
-npm run qa:slack    # Q&A の Slack 待受（質問が来たらスレッドへ返す）
+npm test            # 経理・法務・Q&A のロジック
+npm run keiri:slack # 経理AG 常駐（KEIRI_SLACK_ONCE=1 で1回だけ）
+npm run qa:slack    # Q&A の Slack 待受
+QUESTION="SVSSは何の会社？" ASKER=ゲスト npm run qa
 npm run contract-draft
-npm run expenses:demo   # 経理 立替経費（架空データ。認証不要）
-npm run test:houmu
 npm run dev         # Mastra Studio（http://localhost:4111）
 ```
 
-別の日付で試す: `RUN_DATE=2026-09-01 npm start`
-
-請求書送付の人数回答:
-
-```bash
-CONTRACT=c-ca QTY=8 BY=住岡 npm run headcount
-```
-
-契約書情報一覧の確認と、締結PDFフォルダからの取込:
-
-```bash
-npm run contracts:init
-CONTRACT_INTAKE_FOLDER_ID=フォルダID npm run contracts:sync-folder
-```
-
-AIのAPIキーは不要です（判断は純ロジック）。`.env` に Notion トークンを入れると Gold・契約書情報一覧に実接続します。
-Slack は `.env` に `SLACK_BOT_TOKEN` を入れると `#svss_notification_backoffice_test` へ投稿します。未設定ならコンソール上のモックです。
+設定は `.env.example` を参照。`.env` は Git 対象外です。
 
 ---
 
-## 構成（3層）
-
-```
-司令塔（まだ無い） → Communicator（ハブ） → 部門AG → ワークフロー
-```
-
-今は入口が分かれているので、Communicator は「登録された部門ワークフローを起動する」だけです。
-入口が混ざる、または AG をまたぐ段取りが必要になったら、ハブにルーター／オーケストレーターを増築します。
+## 構成
 
 ```
 src/mastra/
-  communicator/     起動（tick）。判断は持たない
-  shared/           Notion / Gold / Slack / Google / 営業日
+  communicator/     Slack 通知。判断は持たない
+  shared/           Notion / Gold / Slack / Google(Gmail)
   agents/
-    keiri/          経理AG（受領請求書の確認・請求送付・仕訳・立替経費）
+    keiri/          経理AG（仕訳確認の常駐・連携明細）
     houmu/          法務AG（契約ドラフト）
     qa/             Q&A取りまとめAG（開示制御・KB）
   index.ts          Studio への登録
-src/run.ts          npm start = Communicator tick
-src/qa.ts           npm run qa
+src/keiri-slack.ts  npm run keiri:slack
+src/bank-feed.ts    npm run bank-feed
+src/qa.ts / qa-slack.ts
 src/contract-draft.ts
+ops/launchd/        経理AG 常駐の launchd 設定
 ```
-
-部門AGの空フォルダ（財務・人事・情シス…）は、実体が来てから足します。
-
-法務の純粋ロジックを試す:
-
-```bash
-npm run test:houmu
-```
-
----
-
-## どこを触ればいい？（経理の陣地）
-
-| ファイル | 何を決める |
-|---|---|
-| `src/mastra/agents/keiri/logic/receipt/slots.ts` | 受領請求書の確認枠（第1営業日12:00・16:00、第2営業日9:00） |
-| `src/mastra/agents/keiri/logic/receipt/calendar.ts` | 会社の休日（確定した年だけ。未確定の年は保留） |
-| `src/mastra/agents/keiri/logic/receipt/reconcile.ts` | 受領済み／未着／要確認などの線引き、再送の重複防止 |
-| `src/mastra/agents/keiri/logic/receipt/drafts.ts` | 受領返信と督促の文面（手順書の定型文） |
-
-文言や線引きを変えたら `npm run test:keiri` で確かめます。
-
----
-
-## 仕組み（経理AG / 受領請求書の確認）
-
-Notion「受領請求書の保管・未着確認」§1〜3 に合わせる。
-
-```
-確認枠（第1営業日12:00・16:00、第2営業日9:00 / 前月計上分の差分）
-  → 受領（原本・請求番号・計上月）と契約・計上済みを照合
-  → 未計上候補の一覧 ＋ 期限が来た未着分の督促下書き
-```
-
-- **機械判定**は AI を使わない。取得できない経路があれば「要確認」にして未着と断定しない。
-- 受領返信・督促は**下書きまで**。送信・MF登録・振込はしない。
-- 第1営業日18:00の社内未着報告は別枠。督促案は重ねない。
-- 実データの接続と定期実行への登録はまだ（`runners/receipt-check.ts` は取得元を注入して動く）。
-
----
-
-## 次の一歩
-
-1. 受領請求書の確認に、契約書一覧（支払側）・Gmail・Drive・MF の実データをつなぐ。2027年の会社の休日を登録する
-2. Q&A は `npm run qa:slack`。回答者IDとメンション先を `.env` に入れる
-3. MF `postJournals` は仕訳判定が安定してから
