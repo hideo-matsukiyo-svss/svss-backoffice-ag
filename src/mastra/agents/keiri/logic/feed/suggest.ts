@@ -1,6 +1,6 @@
 // 連携明細の仕訳案は、同じ口座・同じ向きの過去仕訳でいちばん多い相手科目にする。MFの学習の代わり。
 
-import { mfId } from '../intake/estimate-accounts.js';
+import { mfId } from '../mf/client.js';
 
 export type FeedSide = 'INCOME' | 'EXPENSE';
 

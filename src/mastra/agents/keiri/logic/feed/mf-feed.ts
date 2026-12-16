@@ -1,6 +1,6 @@
 // 連携サービスの明細を読み、承認された明細だけを仕訳にする。
 
-import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../intake/mf-client.js';
+import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../mf/client.js';
 import type { BranchSide, ConnectedSub, FeedSide, FeedTxn, PastJournal } from './suggest.js';
 
 export type JournalizeRequest = {

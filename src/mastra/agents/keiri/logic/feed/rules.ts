@@ -1,6 +1,6 @@
 // 「今後も」で決めた連携明細の科目。過去仕訳の多数決より優先し、これまでと同じ取引として扱う。
 
-import { mfId } from '../intake/estimate-accounts.js';
+import { mfId } from '../mf/client.js';
 import { contentKey, type BranchSide, type FeedSide } from './suggest.js';
 
 export type FeedRule = {

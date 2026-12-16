@@ -1,6 +1,6 @@
 // MF の勘定科目・補助科目・税区分。名前は MF に実在するものだけを ID に変える。
 
-import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../intake/mf-client.js';
+import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../mf/client.js';
 
 export type MasterAccount = { id: string; name: string; kana?: string; taxId?: string; subs: Array<{ id: string; name: string }> };
 export type MasterTax = { id: string; name: string; short?: string };

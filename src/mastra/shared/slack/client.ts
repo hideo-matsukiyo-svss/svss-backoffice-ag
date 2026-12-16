@@ -30,7 +30,7 @@ export type SlackPostResult = {
   note: string;
 };
 
-/** 1件投稿する。失敗しても throw せず結果を返す（tick の他処理を止めない）。 */
+/** 1件投稿する。失敗しても throw せず結果を返す（呼び出し側の他処理を止めない）。 */
 export async function postMessage(post: SlackPost): Promise<SlackPostResult> {
   if (!slackEnabled()) {
     return {
