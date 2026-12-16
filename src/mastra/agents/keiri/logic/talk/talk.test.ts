@@ -4,7 +4,6 @@ import { runTalkOnce, type MfContext, type TalkDeps, type TalkState } from '../.
 import type { FeedItem, FeedLedger } from '../feed/ledger.js';
 import type { JournalizeRequest } from '../feed/mf-feed.js';
 import type { FeedRule } from '../feed/rules.js';
-import type { JournalPoster, LedgerItem } from '../intake/confirm.js';
 import type { Change, Interpretation } from './interpret.js';
 import { editJournal, updateBody, type JournalEditor } from './journal-edit.js';
 import type { Master } from './master.js';
@@ -96,27 +95,19 @@ function feedItem(partial: Partial<FeedItem>): FeedItem {
 
 function harness(args: {
   feed?: FeedItem[];
-  intake?: LedgerItem[];
   replies: Record<string, { ts: string; text: string; botId?: string }[]>;
   read?: (message: string) => Interpretation;
   state?: Partial<TalkState>;
 }) {
   const store = {
     feed: { baselineDone: true, items: args.feed ?? [] } as FeedLedger,
-    intake: args.intake ?? [],
     state: { started: true, handled: {}, pending: {}, ...args.state } as TalkState,
     rules: [] as FeedRule[],
   };
   const posts: { text: string; threadTs: string }[] = [];
   const journalized: JournalizeRequest[] = [];
   const puts: unknown[] = [];
-  const committed: LedgerItem[] = [];
   let current = structuredClone(journal);
-  const poster: JournalPoster = {
-    find: async () => null,
-    postJournal: async (item) => { committed.push(item); return { journalId: 'ij-1' }; },
-    attachVoucher: async () => {},
-  };
   const ctx: MfContext = {
     master,
     feed: {
@@ -133,7 +124,6 @@ function harness(args: {
         current = { ...current, branches: [{ ...current.branches[0], debitor: { ...current.branches[0].debitor, account_id: b.debitor.account_id } }] };
       },
     },
-    intakePoster: async () => poster,
   };
   const threads = Object.keys(args.replies);
   const deps: TalkDeps = {
@@ -143,8 +133,6 @@ function harness(args: {
     post: async (text, threadTs) => { posts.push({ text, threadTs }); return { ok: true }; },
     readFeed: async () => structuredClone(store.feed),
     writeFeed: async (l) => { store.feed = l; },
-    readIntake: async () => structuredClone(store.intake),
-    writeIntake: async (i) => { store.intake = i; },
     readState: async () => structuredClone(store.state),
     writeState: async (st) => { store.state = st; },
     readRules: async () => store.rules,
@@ -152,7 +140,7 @@ function harness(args: {
     mf: async () => ctx,
     interpreter: args.read ? () => async ({ message }) => args.read!(message) : undefined,
   };
-  return { deps, store, posts, journalized, puts, committed };
+  return { deps, store, posts, journalized, puts };
 }
 
 test('初めて動いたときは、それまでの返信を処理済みとして何もしない', async () => {
@@ -231,25 +219,4 @@ test('APIキーが無いときは、決まった返事だけ読み、自由文�
   assert.match(h.posts[0].text, /ClaudeのAPIキー/);
   assert.deepEqual(h.journalized.map((j) => j.transaction_id), ['t2']);
   assert.match(h.posts[1].text, /MFに登録しました：2（1件）/);
-});
-
-test('受領請求書の借方を直して登録する', async () => {
-  const intake: LedgerItem = {
-    key: 'vendor_invoice_email|m1', channel: '受領請求書', status: '確認待ち', fingerprint: 'fp', text: '📒 経理AG 仕訳の確認', slackTs: '300.0',
-    mf: {
-      transactionDate: '2026-09-30', remark: '9月分',
-      debit: { accountId: 'acc-comm', taxId: 'tax-10', amount: 11000, invoiceKind: 'INVOICE_KIND_QUALIFIED' },
-      credit: { accountId: 'acc-unpaid', taxId: 'tax-out', amount: 11000, invoiceKind: 'INVOICE_KIND_NOT_TARGET' },
-    },
-  };
-  const h = harness({
-    intake: [intake],
-    replies: { '300.0': [{ ts: '400.0', text: '支払手数料、非適格で登録して' }] },
-    read: () => ({ kind: '指示', changes: [change({ target: '1', account: '支払手数料', invoice: '非適格', then: '登録' })], question: null }),
-  });
-  await runTalkOnce(h.deps);
-  assert.equal(h.committed[0].mf?.debit.accountId, 'acc-fee');
-  assert.equal(h.committed[0].mf?.debit.invoiceKind, 'INVOICE_KIND_UNQUALIFIED_80');
-  assert.equal(h.store.intake[0].status, '登録済み');
-  assert.match(h.posts[0].text, /MFに登録しました/);
 });

@@ -3,27 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SVSS バックオフィスAG基盤（Mastra）。経理（仕訳確認の常駐・連携明細）・法務（契約ドラフト）・Q&A。",
+  "description": "SVSS バックオフィスAG基盤（Mastra）。経理（仕訳確認の常駐・連携明細）と Q&A。",
   "scripts": {
     "dev": "mastra dev",
     "qa": "tsx --env-file-if-exists=.env src/qa.ts",
     "qa:slack": "tsx --env-file-if-exists=.env src/qa-slack.ts",
     "bank-feed": "tsx --env-file-if-exists=.env src/bank-feed.ts",
     "keiri:slack": "tsx --env-file-if-exists=.env src/keiri-slack.ts",
-    "contract-draft": "tsx --env-file-if-exists=.env src/contract-draft.ts",
     "build": "mastra build",
     "typecheck": "tsc --noEmit",
-    "test:keiri": "tsx src/mastra/communicator/notify.test.ts && node --import tsx --test src/mastra/agents/keiri/logic/intake/*.test.ts src/mastra/agents/keiri/logic/feed/*.test.ts src/mastra/agents/keiri/logic/talk/*.test.ts",
-    "test:houmu": "tsx src/mastra/agents/houmu/logic/contract-draft.test.ts && tsx src/mastra/shared/google/gmail.test.ts",
+    "test:keiri": "tsx src/mastra/communicator/notify.test.ts && node --import tsx --test src/mastra/agents/keiri/logic/feed/*.test.ts src/mastra/agents/keiri/logic/talk/*.test.ts",
     "test:qa": "tsx src/mastra/agents/qa/logic/qa.test.ts && tsx src/mastra/agents/qa/logic/slack-flow.test.ts && tsx src/mastra/agents/qa/logic/converse.test.ts && tsx src/mastra/agents/qa/data/kb-store.test.ts && tsx src/mastra/agents/qa/data/notion-pages.test.ts",
     "test:notify": "tsx src/mastra/communicator/notify.test.ts",
-    "test": "npm run test:keiri && npm run test:houmu && npm run test:qa"
+    "test": "npm run test:keiri && npm run test:qa"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
     "@mastra/core": "^1.63.0",
     "@notionhq/client": "^2.2.15",
-    "googleapis": "^181.0.0",
     "zod": "^3.25.0"
   },
   "devDependencies": {

@@ -6,8 +6,8 @@ import { dirname, resolve } from 'node:path';
 import { env } from '../../../shared/env.js';
 import { listThreadReplies, postMessage } from '../../../shared/slack/client.js';
 import { REVIEW_NOTIFY } from '../config/notify.js';
-import { mfId } from '../logic/intake/estimate-accounts.js';
-import { exchangeApiKey } from '../logic/intake/mf-client.js';
+import { mfId } from '../logic/mf/client.js';
+import { exchangeApiKey } from '../logic/mf/client.js';
 import {
   applyFeedReplies,
   digestText,

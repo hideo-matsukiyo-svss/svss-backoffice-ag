@@ -1,7 +1,7 @@
 // 登録済みの仕訳を直す。MF の更新は送らなかった項目を消すので、いまの仕訳を読み、片側だけ差し替えて全部送る。
 // 送ったあと読み直し、借方・貸方の税込合計が変わっていないことを確かめる。
 
-import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../intake/mf-client.js';
+import { ACCOUNTING_ORIGIN, readError, type MfFetch } from '../mf/client.js';
 
 export type SideKey = 'debitor' | 'creditor';
 

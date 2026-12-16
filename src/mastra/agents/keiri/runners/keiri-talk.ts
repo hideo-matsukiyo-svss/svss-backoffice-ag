@@ -1,5 +1,5 @@
 // 仕訳確認スレッドの会話。新しい返信だけを読み、決まった返事はコードで、自由文は Claude で読み取る。
-// 登録前の明細はその場で直す。登録済みの仕訳は差分を見せ、「はい」を待ってから MF を書き換える。
+// 対象は連携明細の確認スレッド。登録前の明細はその場で直す。登録済みの仕訳は差分を見せ、「はい」を待ってから MF を書き換える。
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -18,27 +18,18 @@ import {
 import { createFeedClient, journalizeRequest, type FeedClient } from '../logic/feed/mf-feed.js';
 import { upsertRule, type FeedRule } from '../logic/feed/rules.js';
 import type { BranchSide } from '../logic/feed/suggest.js';
-import {
-  applyReply,
-  commitApproved,
-  planRegistration,
-  type JournalPoster,
-  type LedgerItem,
-} from '../logic/intake/confirm.js';
-import { exchangeApiKey } from '../logic/intake/mf-client.js';
-import type { MfInvoiceKind } from '../logic/intake/mf-journal.js';
+import { exchangeApiKey } from '../logic/mf/client.js';
 import { createInterpreter, talkEnabled, type Change, type Interpreter } from '../logic/talk/interpret.js';
 import { createJournalEditor, editJournal, type JournalEditor, type SideKey } from '../logic/talk/journal-edit.js';
-import { accountName, loadMaster, type Master } from '../logic/talk/master.js';
+import { loadMaster, type Master } from '../logic/talk/master.js';
 import { buildPatch, describePatch, isEmptyPatch, type CounterPatch } from '../logic/talk/patch.js';
 import { readLedgerFile, writeLedgerFile } from './bank-feed.js';
-import { connectPoster, INTAKE_LEDGER } from './journal-intake.js';
 
 const STATE = resolve('.data/keiri-talk.json');
 const RULES = resolve('.data/keiri-rules.json');
 
 export type PendingEdit = {
-  source: 'feed' | 'intake';
+  source: 'feed';
   key: string;
   label: string;
   journalId: string;
@@ -58,7 +49,6 @@ export type MfContext = {
   feed: FeedClient;
   editor: JournalEditor;
   master: Master;
-  intakePoster: (items: LedgerItem[]) => Promise<JournalPoster | undefined>;
 };
 
 export type TalkDeps = {
@@ -68,8 +58,6 @@ export type TalkDeps = {
   post: (text: string, threadTs: string) => Promise<{ ok: boolean }>;
   readFeed: () => Promise<FeedLedger>;
   writeFeed: (ledger: FeedLedger) => Promise<void>;
-  readIntake: () => Promise<LedgerItem[]>;
-  writeIntake: (items: LedgerItem[]) => Promise<void>;
   readState: () => Promise<TalkState>;
   writeState: (state: TalkState) => Promise<void>;
   readRules: () => Promise<FeedRule[]>;
@@ -81,16 +69,13 @@ export type TalkDeps = {
 
 type Session = {
   feed: FeedLedger;
-  intake: LedgerItem[];
   rules: FeedRule[];
   state: TalkState;
   deps: TalkDeps;
   ctx: () => Promise<MfContext | undefined>;
 };
 
-type Target =
-  | { kind: 'feed'; label: string; summary: string; item: FeedItem }
-  | { kind: 'intake'; label: string; summary: string; item: LedgerItem };
+type Target = { kind: 'feed'; label: string; summary: string; item: FeedItem };
 
 const CONFIRM = /^(はい|ok|お願いします|それで(お願いします)?|了解)[。!！]?$/i;
 const CANCEL = /^(取消|取り消し|やめる|やめて|キャンセル)[。!！]?$/;
@@ -114,11 +99,6 @@ function feedTargets(items: FeedItem[], threadTs: string): Target[] {
   });
 }
 
-function intakeTargets(items: LedgerItem[], threadTs: string): Target[] {
-  return items
-    .filter((item) => item.slackTs === threadTs)
-    .map((item) => ({ kind: 'intake' as const, label: '1', summary: `${item.text.split('\n').slice(0, 8).join(' / ')} / 状態：${item.status}`, item }));
-}
 
 export function mergeCounter(counter: BranchSide | undefined, patch: CounterPatch): BranchSide {
   const base: BranchSide = counter ?? { accountId: patch.accountId ?? '', accountName: patch.accountName ?? '' };
@@ -162,7 +142,7 @@ async function registerFeed(s: Session, item: FeedItem, label: string, lines: st
   }
 }
 
-async function applyFeedChange(s: Session, target: Extract<Target, { kind: 'feed' }>, change: Change, lines: string[], queued: PendingEdit[]): Promise<void> {
+async function applyFeedChange(s: Session, target: Target, change: Change, lines: string[], queued: PendingEdit[]): Promise<void> {
   const { item, label } = target;
   const ctx = await s.ctx();
   if (!ctx) {
@@ -208,75 +188,6 @@ async function applyFeedChange(s: Session, target: Extract<Target, { kind: 'feed
   }
 }
 
-function intakeFingerprint(item: LedgerItem): string {
-  const d = item.mf!;
-  const base = item.fingerprint.split('|edit:')[0];
-  return `${base}|edit:${d.debit.accountId},${d.debit.taxId},${d.debit.invoiceKind},${d.debit.subAccountId ?? ''},${d.remark}`;
-}
-
-async function registerIntake(s: Session, item: LedgerItem, lines: string[]): Promise<void> {
-  const ctx = await s.ctx();
-  const poster = ctx ? await ctx.intakePoster(s.intake) : undefined;
-  if (!poster) {
-    lines.push('MFに接続できないため、登録していません');
-    return;
-  }
-  const next = await commitApproved(item, poster);
-  Object.assign(item, next);
-  lines.push(next.status === '登録済み'
-    ? `MFに登録しました${next.voucherAttached ? '（証憑も付けました）' : ''}`
-    : `登録できませんでした（${next.status}）。MFの画面で確認してください`);
-}
-
-async function applyIntakeChange(s: Session, target: Extract<Target, { kind: 'intake' }>, change: Change, lines: string[], queued: PendingEdit[]): Promise<void> {
-  const { item } = target;
-  const ctx = await s.ctx();
-  if (!ctx) {
-    lines.push('MFに接続できません');
-    return;
-  }
-  const draft = item.mf;
-  if (!draft) {
-    lines.push('この明細は日付・金額・科目が揃っていないため、ここでは直せません。MFの画面で登録してください');
-    return;
-  }
-  const { patch, errors } = buildPatch(ctx.master, change, draft.transactionDate, draft.debit.accountId);
-  lines.push(...errors);
-  if (errors.length > 0) return;
-  if (change.remember) lines.push('受領請求書・立替の「今後も」はまだ覚えられません。今回の分だけ扱います');
-
-  if (item.status === '登録済み') {
-    if (!item.journalId) lines.push('MFの仕訳IDが分からないため、MFの画面で直してください');
-    else if (!isEmptyPatch(patch)) queued.push({ source: 'intake', key: item.key, label: 'この仕訳', journalId: item.journalId, side: 'debitor', patch, remember: false });
-    return;
-  }
-  if (item.status === '見送り' || item.status === 'リンクのみ') {
-    lines.push(`いまは「${item.status}」のため、ここでは直せません`);
-    return;
-  }
-  if (!isEmptyPatch(patch)) {
-    draft.debit = {
-      ...draft.debit,
-      accountId: patch.accountId ?? draft.debit.accountId,
-      taxId: patch.taxId ?? draft.debit.taxId,
-      invoiceKind: (patch.invoiceKind as MfInvoiceKind | undefined) ?? draft.debit.invoiceKind,
-      subAccountId: patch.subAccountId === null ? undefined : patch.subAccountId ?? draft.debit.subAccountId,
-    };
-    if (patch.remark) draft.remark = patch.remark;
-    item.fingerprint = intakeFingerprint(item);
-    item.approvedFingerprint = undefined;
-    item.status = '確認待ち';
-    lines.push(`借方を ${describePatch(patch)} に直しました`);
-  }
-  if (change.then === '保留') {
-    Object.assign(item, { status: '保留', approvedFingerprint: undefined });
-    lines.push('保留にしました');
-  } else if (change.then === '登録') {
-    item.approvedFingerprint = item.fingerprint;
-    await registerIntake(s, item, lines);
-  }
-}
-
 async function confirmPending(s: Session, threadTs: string): Promise<string | undefined> {
   const edits = s.state.pending[threadTs];
   if (!edits?.length) return undefined;
@@ -292,24 +203,11 @@ async function confirmPending(s: Session, threadTs: string): Promise<string | un
         invoiceKind: edit.patch.invoiceKind,
         remark: edit.patch.remark,
       });
-      if (edit.source === 'feed') {
-        const item = s.feed.items.find((i) => i.txnId === edit.key);
-        if (item) {
-          const counter = mergeCounter(item.proposal?.counter, edit.patch);
-          item.proposal = { counter, votes: 1, total: 1, basis: 'Slackの指示' };
-          if (edit.remember) rememberRule(s, item, counter, lines);
-        }
-      } else {
-        const item = s.intake.find((i) => i.key === edit.key);
-        if (item?.mf) {
-          item.mf.debit = {
-            ...item.mf.debit,
-            accountId: edit.patch.accountId ?? item.mf.debit.accountId,
-            taxId: edit.patch.taxId ?? item.mf.debit.taxId,
-            invoiceKind: (edit.patch.invoiceKind as MfInvoiceKind | undefined) ?? item.mf.debit.invoiceKind,
-            subAccountId: edit.patch.subAccountId === null ? undefined : edit.patch.subAccountId ?? item.mf.debit.subAccountId,
-          };
-        }
+      const item = s.feed.items.find((i) => i.txnId === edit.key);
+      if (item) {
+        const counter = mergeCounter(item.proposal?.counter, edit.patch);
+        item.proposal = { counter, votes: 1, total: 1, basis: 'Slackの指示' };
+        if (edit.remember) rememberRule(s, item, counter, lines);
       }
       lines.push(`${edit.label}：MFの仕訳を直しました`);
     } catch (error) {
@@ -344,34 +242,19 @@ async function feedFixed(s: Session, threadTs: string, reply: { ts: string; text
   return lines.join('\n') || undefined;
 }
 
-async function intakeFixed(s: Session, threadTs: string, text: string): Promise<string | undefined> {
-  const item = s.intake.find((i) => i.slackTs === threadTs);
-  if (!item) return undefined;
-  const next = applyReply(item, text);
-  Object.assign(item, next);
-  if (next.status === '保留') return '保留にしました';
-  const plan = planRegistration(next);
-  if (plan.type === '止める') return plan.reason;
-  if (plan.type === 'スキップ') return undefined;
-  if (plan.type === '仕訳を登録' && !next.mf) return '科目IDが揃っていないため、MFには送っていません。科目を指定してください';
-  const lines: string[] = [];
-  await registerIntake(s, item, lines);
-  return lines.join('\n');
-}
 
-async function handleReply(s: Session, kind: 'feed' | 'intake', threadTs: string, reply: { ts: string; text: string }): Promise<string | undefined> {
+async function handleReply(s: Session, threadTs: string, reply: { ts: string; text: string }): Promise<string | undefined> {
   const first = (reply.text.trim().split('\n')[0] ?? '').normalize('NFKC').trim();
   if (CONFIRM.test(first)) return confirmPending(s, threadTs);
   if (CANCEL.test(first)) return cancelPending(s, threadTs);
-  if (kind === 'feed' && parseFeedReply(reply.text)) return feedFixed(s, threadTs, reply);
-  if (kind === 'intake' && (first === '登録してよい' || first === '保留')) return intakeFixed(s, threadTs, reply.text);
+  if (parseFeedReply(reply.text)) return feedFixed(s, threadTs, reply);
 
   if (!s.deps.interpreter) {
     return '科目などを直す指示を読むには、ClaudeのAPIキー（ANTHROPIC_API_KEY）が必要です。いまは「登録してよい」「保留」だけ読めます';
   }
   const ctx = await s.ctx();
   if (!ctx) return 'MFに接続できません（MF_API_KEY・MF_OFFICE_CODE）';
-  const targets = kind === 'feed' ? feedTargets(s.feed.items, threadTs) : intakeTargets(s.intake, threadTs);
+  const targets = feedTargets(s.feed.items, threadTs);
   if (targets.length === 0) return undefined;
   const read = await s.deps.interpreter(ctx.master)({
     targets: targets.map((t) => ({ label: t.label, summary: t.summary })),
@@ -390,16 +273,13 @@ async function handleReply(s: Session, kind: 'feed' | 'intake', threadTs: string
       lines.push(`${change.target}番が見つかりません`);
       continue;
     }
-    if (target.kind === 'feed') await applyFeedChange(s, target, change, lines, queued);
-    else await applyIntakeChange(s, target, change, lines, queued);
+    await applyFeedChange(s, target, change, lines, queued);
   }
   if (queued.length > 0) {
     s.state.pending[threadTs] = [...(s.state.pending[threadTs] ?? []), ...queued];
     lines.push('', '次のとおりMFの仕訳を直します。よければ「はい」、やめるなら「取消」と返信してください。');
     for (const edit of queued) {
-      const from = edit.source === 'feed'
-        ? counterLabel(s.feed.items.find((i) => i.txnId === edit.key)!)
-        : accountName(ctx.master, s.intake.find((i) => i.key === edit.key)?.mf?.debit.accountId) ?? '';
+      const from = counterLabel(s.feed.items.find((i) => i.txnId === edit.key)!);
       lines.push(`・${edit.label}：${from} → ${describePatch(edit.patch)}${edit.remember ? '（今後も）' : ''}`);
     }
   }
@@ -415,7 +295,6 @@ export async function runTalkOnce(deps: TalkDeps): Promise<TalkRun> {
   let context: MfContext | undefined | null = null;
   const s: Session = {
     feed: await deps.readFeed(),
-    intake: await deps.readIntake(),
     rules: await deps.readRules(),
     state,
     deps,
@@ -432,12 +311,11 @@ export async function runTalkOnce(deps: TalkDeps): Promise<TalkRun> {
     },
   };
 
-  const threads = new Map<string, 'feed' | 'intake'>();
+  const threads = new Set<string>();
   for (const item of s.feed.items) {
-    if (item.digestTs) threads.set(item.digestTs, 'feed');
-    if (item.reportedTs) threads.set(item.reportedTs, 'feed');
+    if (item.digestTs) threads.add(item.digestTs);
+    if (item.reportedTs) threads.add(item.reportedTs);
   }
-  for (const item of s.intake) if (item.slackTs) threads.set(item.slackTs, 'intake');
 
   const oldest = String(Math.floor(Date.parse(deps.nowIso) / 1000) - (deps.lookbackDays ?? 14) * 86400);
   const messages = (await deps.channelMessages(oldest)).filter((m) => threads.has(m.ts));
@@ -453,14 +331,13 @@ export async function runTalkOnce(deps: TalkDeps): Promise<TalkRun> {
   for (const m of messages) {
     const seen = state.handled[m.ts] ?? m.ts;
     if (!m.latestReply || Number(m.latestReply) <= Number(seen)) continue;
-    const kind = threads.get(m.ts)!;
     const fresh = (await deps.replies(m.ts))
       .filter((r) => !r.botId && Number(r.ts) > Number(seen))
       .sort((a, b) => Number(a.ts) - Number(b.ts));
     for (const reply of fresh) {
       let answer: string | undefined;
       try {
-        answer = await handleReply(s, kind, m.ts, reply);
+        answer = await handleReply(s, m.ts, reply);
       } catch (error) {
         answer = `処理できませんでした：${errorText(error)}`;
       }
@@ -474,7 +351,6 @@ export async function runTalkOnce(deps: TalkDeps): Promise<TalkRun> {
 
   if (handled > 0) {
     await deps.writeFeed(s.feed);
-    await deps.writeIntake(s.intake);
     await deps.writeRules(s.rules);
   }
   await deps.writeState(s.state);
@@ -516,8 +392,6 @@ export function defaultTalkDeps(): TalkDeps {
     },
     readFeed: readLedgerFile,
     writeFeed: writeLedgerFile,
-    readIntake: () => readJson<LedgerItem[]>(INTAKE_LEDGER, []),
-    writeIntake: (items) => writeJson(INTAKE_LEDGER, items),
     readState: readTalkState,
     writeState: writeTalkState,
     readRules: readFeedRules,
@@ -531,7 +405,6 @@ export function defaultTalkDeps(): TalkDeps {
         feed: createFeedClient({ officeCode, accessToken }),
         editor: createJournalEditor({ officeCode, accessToken }),
         master: await loadMaster({ officeCode, accessToken }),
-        intakePoster: (items) => connectPoster(items),
       };
     },
     interpreter: talkEnabled() ? (master) => createInterpreter(master) : undefined,

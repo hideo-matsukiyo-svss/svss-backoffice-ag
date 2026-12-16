@@ -6,7 +6,4 @@
 notion/     Notion クライアント
 gold/       判断ログの冪等書き込み
 slack/      Slack 投稿（chat.postMessage）
-google/     Gmail（ドメイン委任 JWT。未設定なら使わない）
 ```
-
-Google は `GOOGLE_APPLICATION_CREDENTIALS` と `GOOGLE_IMPERSONATE` があるときだけ実接続する。
