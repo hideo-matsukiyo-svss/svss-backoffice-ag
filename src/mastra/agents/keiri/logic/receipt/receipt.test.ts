@@ -150,6 +150,95 @@ test('18:00枠との重複防止: 18:00で督促下書き済みの取引先は�
   assert.ok(fresh.ran && fresh.ledger.dunned['2026-12'].some((d) => d.vendorKey === 'beta' && d.by === '第1営業日12:00'));
 });
 
+type Received = Awaited<ReturnType<ReceiptPorts['loadReceived']>>;
+const betaLate: ReceivedInvoice = { sourceId: 'mail-10/att-1', vendorKey: 'beta', issuer: 'ベータ工房', invoiceNumber: 'B-12', accrualMonth: '2026-12', sha256: 'ddd' };
+
+/** 呼ばれるたびに次の結果を返す（1回目が照合、2回目が下書き直前の取り直し） */
+function sequence<T>(...results: (T | Error)[]): () => Promise<T> {
+  let i = 0;
+  return async () => {
+    const r = results[Math.min(i++, results.length - 1)];
+    if (r instanceof Error) throw r;
+    return r;
+  };
+}
+
+test('再照合: 下書き直前の取り直しで受領・窓口変更・既存下書きが分かれば作らない', async () => {
+  const none: Received = { invoices: [acmeInvoice], failures: [] };
+  const arrived = await runReceiptSlot('2027-01-04 12:00', ports({ loadReceived: sequence<Received>(none, { invoices: [acmeInvoice, betaLate], failures: [] }) }), emptyLedger(), { calendar: CAL });
+  assert.ok(arrived.ran && arrived.drafts.length === 0);
+  if (!arrived.ran) return;
+  assert.ok(arrived.noDraft.some((n) => n.vendorName === 'ベータ工房' && n.reason === '再照合で受領済'));
+  assert.deepEqual(arrived.ledger.dunned['2026-12'], []);
+  assert.equal(arrived.ledger.doneSlots.length, 1);
+
+  const moved = { ...beta, contact: { ...beta.contact!, email: 'new@beta.example' } };
+  const changed = await runReceiptSlot('2027-01-04 12:00', ports({
+    loadExpected: sequence([acme, beta], [acme, moved]),
+    loadReceived: async () => none,
+  }), emptyLedger(), { calendar: CAL });
+  assert.ok(changed.ran && changed.drafts.length === 0 && changed.noDraft.some((n) => n.reason.includes('窓口')));
+
+  const elsewhere = await runReceiptSlot('2027-01-04 12:00', ports({
+    loadReceived: sequence<Received>(none, { ...none, signals: [{ sourceId: 'gmail-draft-1', vendorKey: 'beta', accrualMonth: '2026-12', kind: '下書きあり' as const }] }),
+  }), emptyLedger(), { calendar: CAL });
+  assert.ok(elsewhere.ran && elsewhere.drafts.length === 0 && elsewhere.noDraft.some((n) => n.reason.includes('既存の督促下書き')));
+});
+
+test('再照合: 取り直しに失敗したら下書きを作らず、枠も済みにしない', async () => {
+  const none: Received = { invoices: [acmeInvoice], failures: [] };
+  for (const second of [new Error('timeout'), { invoices: [], failures: ['Gmail'] }]) {
+    const res = await runReceiptSlot('2027-01-04 12:00', ports({ loadReceived: sequence<Received>(none, second) }), emptyLedger(), { calendar: CAL });
+    assert.ok(res.ran);
+    if (!res.ran) return;
+    assert.equal(res.drafts.length, 0);
+    assert.ok(res.noDraft.some((n) => n.reason === '再照合で取得できない経路あり'));
+    assert.equal(res.ledger.doneSlots.length, 0);
+  }
+});
+
+test('返信・保留・発行通知のみは督促案に回さない。対象月不明の返信も止める', () => {
+  const at = '2027-01-04 12:00';
+  for (const [kind, status] of [['返信', '返信あり'], ['保留', '保留'], ['通知のみ', '通知のみ']] as const) {
+    const r = classifyExpected({ expected: [beta], received: [], booked: [], fetchFailures: [], now: at,
+      signals: [{ sourceId: 'm1', vendorKey: 'beta', accrualMonth: '2026-12', kind }] });
+    assert.equal(r[0].status, status);
+  }
+  const noMonth = classifyExpected({ expected: [beta], received: [], booked: [], fetchFailures: [], now: at,
+    signals: [{ sourceId: 'm2', vendorKey: 'beta', kind: '返信' }] });
+  assert.equal(noMonth[0].status, '返信あり');
+  // 期限ちょうどはまだ期限前
+  assert.equal(classifyExpected({ expected: [beta], received: [], booked: [], fetchFailures: [], now: '2027-01-04 11:00' })[0].status, '期限前');
+});
+
+test('停止: 督促案のあとに返信・予定変更・予定除外があれば一度だけ知らせる。取得失敗だけでは止めない', async () => {
+  const base = ports({ loadExpected: async () => [acme, beta], loadReceived: async () => ({ invoices: [acmeInvoice], failures: [] }) });
+  const r1 = await runReceiptSlot('2027-01-04 12:00', base, emptyLedger(), { calendar: CAL });
+  assert.ok(r1.ran && r1.drafts.length === 1);
+  if (!r1.ran) return;
+
+  const replied = await runReceiptSlot('2027-01-04 16:00', ports({ loadExpected: async () => [acme, beta],
+    loadReceived: async () => ({ invoices: [acmeInvoice], failures: [], signals: [{ sourceId: 'm3', vendorKey: 'beta', kind: '返信' as const }] }) }), r1.ledger, { calendar: CAL });
+  assert.ok(replied.ran);
+  if (!replied.ran) return;
+  assert.deepEqual(replied.cancellations, [{ vendorName: 'ベータ工房', accrualMonth: '2026-12', reason: '返信あり' }]);
+  const once = await runReceiptSlot('2027-01-05 09:00', ports({ loadExpected: async () => [acme, beta],
+    loadReceived: async () => ({ invoices: [acmeInvoice], failures: [], signals: [{ sourceId: 'm3', vendorKey: 'beta', kind: '返信' as const }] }) }), replied.ledger, { calendar: CAL });
+  assert.ok(once.ran && once.cancellations.length === 0 && once.drafts.length === 0);
+
+  const extended = await runReceiptSlot('2027-01-04 16:00', ports({ loadExpected: async () => [acme, { ...beta, dueAt: '2027-01-10 17:00' }],
+    loadReceived: async () => ({ invoices: [acmeInvoice], failures: [] }) }), r1.ledger, { calendar: CAL });
+  assert.ok(extended.ran && extended.cancellations[0]?.reason === '期限・窓口の変更');
+
+  const removed = await runReceiptSlot('2027-01-04 16:00', ports({ loadExpected: async () => [acme],
+    loadReceived: async () => ({ invoices: [acmeInvoice], failures: [] }) }), r1.ledger, { calendar: CAL });
+  assert.ok(removed.ran && removed.cancellations[0]?.reason === '受領予定から除外');
+
+  const failed = await runReceiptSlot('2027-01-04 16:00', ports({ loadExpected: async () => [acme, beta],
+    loadReceived: async () => ({ invoices: [], failures: ['Drive'] }) }), r1.ledger, { calendar: CAL });
+  assert.ok(failed.ran && failed.cancellations.length === 0);
+});
+
 test('受領返信: 不備・未保存・宛名不明は保留、同一版の再送は作らない、作るのは下書きだけ', () => {
   const ok = { sourceKey: 'acme:INV-001:v1', savedVerified: true, defects: [], contact: { addressee: '山田様', email: 'billing@acme.example' } };
   const p = planReceiptReply(ok, new Set());

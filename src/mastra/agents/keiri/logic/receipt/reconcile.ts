@@ -37,7 +37,15 @@ export type BookedRecord = {
   evidence: '仕訳番号' | '松清さん明示';
 };
 
-export type ExpectedStatus = '受領済' | '提出猶予' | '期限不明' | '期限前' | '未着' | '要確認';
+/** 請求書そのものではないが、督促を止める手がかり（取引先の返信、保留の指示、PDFの無い発行通知、既存の督促下書き） */
+export type ReceiptSignal = {
+  sourceId: string;
+  vendorKey: string;
+  accrualMonth?: string; // 対象月が分からない返信・保留も、その取引先の督促は止める
+  kind: '返信' | '保留' | '通知のみ' | '下書きあり';
+};
+
+export type ExpectedStatus = '受領済' | '提出猶予' | '返信あり' | '保留' | '通知のみ' | '期限不明' | '期限前' | '未着' | '要確認';
 
 export type ExpectedResult = { expected: ExpectedInvoice; status: ExpectedStatus; reason: string };
 
@@ -118,6 +126,7 @@ export function classifyExpected(args: {
   received: ReceivedInvoice[];
   booked: BookedRecord[];
   fetchFailures: string[];
+  signals?: ReceiptSignal[];
   now: string; // 日本時間 "YYYY-MM-DD HH:mm"
 }): ExpectedResult[] {
   const unique = dedupeReceived(args.received);
@@ -126,6 +135,10 @@ export function classifyExpected(args: {
       || args.booked.some((b) => b.vendorKey === e.vendorKey && b.accrualMonth === e.accrualMonth);
     if (got) return { expected: e, status: '受領済', reason: '受領または計上を確認済み' };
     if (e.grace) return { expected: e, status: '提出猶予', reason: '提出猶予・延期の合意あり' };
+    const own = (args.signals ?? []).filter((s) => s.vendorKey === e.vendorKey && (s.accrualMonth == null || s.accrualMonth === e.accrualMonth));
+    if (own.some((s) => s.kind === '返信')) return { expected: e, status: '返信あり', reason: '取引先から返信あり。督促しない' };
+    if (own.some((s) => s.kind === '保留')) return { expected: e, status: '保留', reason: '保留の指示あり' };
+    if (own.some((s) => s.kind === '通知のみ')) return { expected: e, status: '通知のみ', reason: '発行通知のみ。PDFを取得・照合するまで督促しない' };
     if (args.fetchFailures.length > 0) {
       return { expected: e, status: '要確認', reason: `取得できなかった経路あり（${args.fetchFailures.join('・')}）。未着と断定しない` };
     }
@@ -135,7 +148,7 @@ export function classifyExpected(args: {
     if (!e.dueAt || Number.isNaN(jstMinutes(e.dueAt))) {
       return { expected: e, status: '期限不明', reason: '契約・提出合意で期限を裏付けられない' };
     }
-    if (jstMinutes(args.now) < jstMinutes(e.dueAt)) return { expected: e, status: '期限前', reason: `期限 ${e.dueAt}` };
+    if (jstMinutes(args.now) <= jstMinutes(e.dueAt)) return { expected: e, status: '期限前', reason: `期限 ${e.dueAt}` };
     return { expected: e, status: '未着', reason: `期限 ${e.dueAt} を過ぎて未受領` };
   });
 }
