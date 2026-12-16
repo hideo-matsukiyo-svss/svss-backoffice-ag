@@ -3,9 +3,7 @@
 
 import { Mastra } from '@mastra/core';
 import { invoiceFollowWorkflow, reinstructWorkflow } from './agents/keiri/index.js';
-import { cloudsignDetectTool } from './agents/houmu/index.js';
 
 export const mastra = new Mastra({
   workflows: { invoiceFollowWorkflow, reinstructWorkflow },
-  tools: { cloudsignDetectTool },
 });

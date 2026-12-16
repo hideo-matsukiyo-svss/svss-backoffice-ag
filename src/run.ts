@@ -102,14 +102,6 @@ async function main() {
     for (const note of res.intake.notes) console.log(`  ${note}`);
   }
 
-  console.log(`\n── 法務AG / 締結後（source=${res.houmu.source} write=${res.houmu.write}）──`);
-  for (const n of res.houmu.notes) console.log(`  ${n}`);
-  const done = res.houmu.items.filter((i) => !i.skipped);
-  console.log(`  処理 ${done.length}件`);
-  for (const i of done) {
-    console.log(`  [${i.slackCase}] ${i.completion?.docTitle}${i.persistSkipped ? ` (${i.persistSkipped})` : ''}`);
-  }
-
   if (res.extraNotify.length > 0) {
     console.log('\n── 追加Slack ──');
     for (const n of res.extraNotify) console.log(`  ${n.note}`);

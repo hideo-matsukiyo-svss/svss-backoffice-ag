@@ -22,11 +22,10 @@ GitHub リポジトリは [svss-backoffice-ag](https://github.com/hideo-matsukiy
 
 ```bash
 npm install
-npm start           # Communicator tick（経理フォロー＋送付＋仕訳判定＋法務締結後）
+npm start           # Communicator tick（経理フォロー＋送付＋仕訳判定＋契約PDF取込）
 npm test            # 経理・法務・Q&A の純粋ロジック
 npm run qa          # Q&A AG（QUESTION=... ASKER=...）
 npm run qa:slack    # Q&A の Slack 待受（質問が来たらスレッドへ返す）
-npm run cloudsign    # 法務 締結後（既定はドライラン）
 npm run contract-draft
 npm run expenses:demo   # 経理 立替経費（架空データ。認証不要）
 npm run test:houmu
@@ -76,12 +75,11 @@ src/mastra/
   shared/           Notion / Gold / Silver / Slack / 営業日
   agents/
     keiri/          経理AG（請求フォロー・送付・仕訳判定・立替経費）
-    houmu/          法務AG（締結後・契約ドラフト）
+    houmu/          法務AG（契約ドラフト）
     qa/             Q&A取りまとめAG（開示制御・KB）
   index.ts          Studio への登録
 src/run.ts          npm start = Communicator tick
 src/qa.ts           npm run qa
-src/cloudsign.ts    npm run cloudsign
 src/contract-draft.ts
 ```
 
@@ -125,8 +123,6 @@ npm run test:houmu
 
 ## 次の一歩
 
-1. `.env` に Google ドメイン委任を入れ、`CLOUDSIGN_SOURCE=gmail` で締結後を実メール確認する
-2. 計画が妥当なら `CLOUDSIGN_DRIVE_WRITE=1`（本番 Drive）。契約台帳 Notion はまだ
-3. `INVOICE_SOURCE=gmail` と `INVOICE_GMAIL_IMPERSONATE=受信するユーザー` で、グループ invoice@ 宛の提出メールを実読取する（委任はユーザー。グループアドレスは委任できない）
-4. Q&A は `npm run qa:slack`。回答者IDとメンション先を `.env` に入れる
-5. MF `postJournals` は仕訳判定が安定してから
+1. `INVOICE_SOURCE=gmail` と `INVOICE_GMAIL_IMPERSONATE=受信するユーザー` で、グループ invoice@ 宛の提出メールを実読取する（委任はユーザー。グループアドレスは委任できない）
+2. Q&A は `npm run qa:slack`。回答者IDとメンション先を `.env` に入れる
+3. MF `postJournals` は仕訳判定が安定してから

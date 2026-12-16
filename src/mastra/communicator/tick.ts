@@ -1,6 +1,6 @@
 // Communicator の tick＝受付・起動・通知。業務判断は持たない。
-// 登録された部門ランナーを順に回すハブ。締結後は CLOUDSIGN_SOURCE / CLOUDSIGN_DRIVE_WRITE。
-// Q&A と契約ドラフトはイベント入口（npm run qa / contract-draft）。締結後の単体は npm run cloudsign。
+// 登録された部門ランナーを順に回すハブ。
+// Q&A と契約ドラフトはイベント入口（npm run qa / contract-draft）。
 
 import { invoiceFollowWorkflow } from '../agents/keiri/workflows/invoice-follow.workflow.js';
 import { targetMonthOf } from '../agents/keiri/logic/reconcile.js';
@@ -8,7 +8,6 @@ import { notifyPending, notifyPosted, type NotifyResult } from './notify.js';
 import { runInvoiceSend, type InvoiceSendRun } from '../agents/keiri/runners/invoice-send.js';
 import { runJournalBatch, type JournalRun } from '../agents/keiri/runners/journal.js';
 import { runJournalIntake, type JournalIntakeRun } from '../agents/keiri/runners/journal-intake.js';
-import { runCloudsignBatch, type CloudsignRun } from '../agents/houmu/runners/cloudsign.js';
 import { syncIntakeFolder } from '../shared/contracts/intake.js';
 import type { SlackPostResult } from '../shared/slack/client.js';
 
@@ -26,7 +25,6 @@ export type TickResult = {
   send: InvoiceSendRun;
   journal: JournalRun;
   intake: JournalIntakeRun;
-  houmu: CloudsignRun;
   contracts: { seen: number; saved: number; note: string };
   extraNotify: SlackPostResult[];
 };
@@ -85,18 +83,9 @@ export async function tick(input: TickInput): Promise<TickResult> {
     saved: 0,
     note: '実行失敗',
   });
-  const houmu = await safe('cloudsign', () => runCloudsignBatch(), {
-    items: [],
-    slack: [],
-    source: 'mock',
-    write: false,
-    notes: ['実行失敗'],
-  });
-
   const extraNotify = await notifyPosted([
     ...send.slack,
     ...journal.slack,
-    ...houmu.slack,
   ]);
 
   return {
@@ -109,7 +98,6 @@ export async function tick(input: TickInput): Promise<TickResult> {
     send,
     journal,
     intake,
-    houmu,
     contracts,
     extraNotify,
   };
